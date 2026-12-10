@@ -1,15 +1,15 @@
 # 万象测验馆
 
-同一个域名下的四个独立中文趣味测验。每项有 30 道原创情境题、四种结果画像，以及各自的兑换页、答题页和结果页。首页是测验目录，发货时可以直接发送对应的主题网址。
+根路径 `/` 是「探知寻趣手记」个人首页，`/test` 是万象测验馆的目录。测验馆包含四个独立中文趣味测验，每项有 30 道原创情境题、四种结果画像，以及各自的兑换页、答题页和结果页。发货时可以直接发送对应的主题网址。
 
 | 主题 | 可直接发给买家的页面 | 题数 |
 | --- | --- | ---: |
-| 历史人物 | `/lishirenwu.html` | 30 |
-| 社交动物 | `/shejiaodongwu.html` | 30 |
-| 旅行风格 | `/lvxingfengge.html` | 30 |
-| 创作灵感 | `/chuangzuolinggan.html` | 30 |
+| 历史人物 | `/test/lishirenwu.html` | 30 |
+| 社交动物 | `/test/shejiaodongwu.html` | 30 |
+| 旅行风格 | `/test/lvxingfengge.html` | 30 |
+| 创作灵感 | `/test/chuangzuolinggan.html` | 30 |
 
-例如，历史人物的答题页为 `/lishirenwu-dati.html?id=…`，结果页为 `/lishirenwu-jieguo.html?id=…`。只有持有对应兑换凭证的浏览器能读取答卷和结果。
+例如，历史人物的答题页为 `/test/lishirenwu-dati.html?id=…`，结果页为 `/test/lishirenwu-jieguo.html?id=…`。已发出的旧页面链接会跳转到对应的新地址并保留查询参数。只有持有对应兑换凭证的浏览器能读取答卷和结果。
 
 ## 本地运行
 
@@ -22,7 +22,7 @@ npm run setup
 
 首次从 GitHub 克隆时，将项目所有者保存的 `QUIZ_BANK_KEY` 填入根目录的 `.env`。`npm run setup` 会生成随机管理密钥 `MERCHANT_KEY`。这两个密钥分别控制题库解密和兑换码签发。交付时的本地工作区已配置两项。
 
-运行 `npm start`，打开 [本机网站](http://127.0.0.1:4173/)。前端监听 4173，后端监听 8787。第一次启动会构建 Vue 页面，并在 `backend/data/quiz.sqlite` 建立数据库。
+运行 `npm start`，打开[个人首页](http://127.0.0.1:4173/)或[测验馆](http://127.0.0.1:4173/test)。前端监听 4173，后端监听 8787。第一次启动会构建 Vue 页面，并在 `backend/data/quiz.sqlite` 建立数据库。
 
 ## 签发和体验
 
@@ -85,6 +85,8 @@ sudo wanxiang-update
 
 更新程序从 GitHub 下载指定提交，在独立账户中构建 Vue 前端，使用生产数据库的副本在隔离环境中验证题库、数据库迁移和服务启动。检查通过后切换版本，并重启 `wanxiang-quiz`。正式数据库位于 `/var/lib/wanxiang-quiz/quiz.sqlite`，服务端密钥位于 `/etc/wanxiang-quiz/app.env`。最近一次上线前的 SQLite 在线备份保存在 `/var/backups/wanxiang-quiz/pre-update.sqlite`。启动检查失败会切回原应用版本。涉及数据库结构的更新应同时考虑旧代码对新结构的兼容性。
 
+如果服务器配置了 `/etc/wanxiang-quiz/site.patch`，更新会应用其中的本站改动，状态命令会显示包含这些改动的目标版本。应用补丁失败时，当前线上版本继续服务。
+
 应用日志可用 `sudo journalctl -u wanxiang-quiz -n 50 --no-pager` 查看。部署工具和域名配置的源码在 `deploy/`。服务器上已安装的运维工具由管理员维护。
 
 ### 在广州实例签发兑换码
@@ -107,7 +109,7 @@ sudo wanxiang-code history TEST-001
 sudo wanxiang-domain test.example.com
 ```
 
-现在可以直接发送 `https://test.example.com/lishirenwu.html` 等主题链接，买家仍凭对应的兑换码答题。运行 `sudo wanxiang-code history ORDER-001 --domain test.example.com` 可生成使用该域名的发货信息。如需同时启用根域名和 `www`，分别配置 A 记录并为两个完整域名各运行一次开通命令。证书由 `wanxiang-preview-renew.timer` 定期续期。
+现在可以直接发送 `https://test.example.com/test/lishirenwu.html` 等主题链接，买家仍凭对应的兑换码答题。运行 `sudo wanxiang-code history ORDER-001 --domain test.example.com` 可生成使用该域名的发货信息。如需同时启用根域名和 `www`，分别配置 A 记录并为两个完整域名各运行一次开通命令。证书由 `wanxiang-preview-renew.timer` 定期续期。
 
 ### 维护题库
 

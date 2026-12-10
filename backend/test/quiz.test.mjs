@@ -7,7 +7,8 @@ import { handleApi } from '../api.mjs';
 import { score } from '../attempts.mjs';
 import { loadBooks, loadEnvelopes, openDatabase } from '../local.mjs';
 import { importBankKey, openBook } from '../bank-crypto.mjs';
-import { catalog, resolvePage, testPath } from '../../frontend/src/catalog.mjs';
+import { catalog, quizPaths, resolvePage, testPath } from '../../frontend/src/catalog.mjs';
+import { staticResponse } from '../../frontend/static.mjs';
 
 const books = await loadBooks();
 const merchantKey = crypto.randomUUID();
@@ -62,19 +63,34 @@ test('public catalog matches the four private books and all 16 profiles are reac
   assert.equal(ids.size, 120);
 });
 
-test('each theme has distinct top-level HTML links for redemption, questions and results', () => {
+test('each theme has distinct HTML links under /test for redemption, questions and results', () => {
   const paths = new Set();
   for (const book of catalog) {
     for (const stage of ['detail', 'quiz', 'result']) {
       const path = testPath(book.slug, stage);
-      assert.match(path, /^\/[a-z-]+\.html$/);
+      assert.match(path, /^\/test\/[a-z-]+\.html$/);
       assert.equal(resolvePage(path).book.slug, book.slug);
       assert.equal(resolvePage(path).page, stage);
       paths.add(path);
     }
   }
   assert.equal(paths.size, 12);
+  assert.equal(resolvePage(quizPaths.home).page, 'home');
   assert.equal(resolvePage('/unknown.html').page, 'missing');
+});
+
+test('the personal home is separate and older quiz links retain their query strings on redirect', async () => {
+  const page = content => ({ type: 'text/html; charset=utf-8', content });
+  const files = { '/index.html': page('personal'), '/test/index.html': page('quiz') };
+  assert.equal(await staticResponse(new Request(origin + '/'), files).text(), 'personal');
+  assert.equal(await staticResponse(new Request(origin + quizPaths.home), files).text(), 'quiz');
+  for (const old of ['/lishirenwu-jieguo.html', '/tests/history/result']) {
+    const response = staticResponse(new Request(origin + old + '?id=saved-answer'), files);
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('location'), origin + testPath('history', 'result') + '?id=saved-answer');
+  }
+  assert.equal(staticResponse(new Request(origin + '/redeem/'), files).headers.get('location'), origin + quizPaths.redeem);
+  assert.equal(staticResponse(new Request(origin + '/unrelated'), files).status, 404);
 });
 
 test('encrypted banks reject a different key, a changed ciphertext and a different theme', async () => {
@@ -101,7 +117,7 @@ test('merchant authentication, idempotent issuance, and theme-scoped redemption'
   const [a, b] = await Promise.all([issue(call, 'history', 'order-1'), issue(call, 'history', 'order-1')]);
   assert.equal(a.status, 200);
   assert.deepEqual(a.data, b.data);
-  assert.equal(a.data.path, '/lishirenwu.html');
+  assert.equal(a.data.path, '/test/lishirenwu.html');
   assert.notEqual((await issue(call, 'social', 'order-1')).data.code, a.data.code);
   assert.equal((await activate(call, '9900', 'history')).status, 400);
   assert.equal((await activate(call, a.data.code, 'social')).status, 400);

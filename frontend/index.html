@@ -3,14 +3,70 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#faf8f2" />
-    <meta name="description" content="万象测验馆的原创趣味测验。选择主题，输入兑换码，发现属于你的画像。" />
-    <link rel="icon" href="/seal.png" type="image/png" />
-    <title>万象测验馆</title>
+    <meta name="theme-color" content="#13121b" />
+    <meta name="description" content="探知寻趣手记是我的个人作品集，收录我自己设计和制作的趣味测验、小游戏和网页实验。" />
+    <link rel="stylesheet" href="/src/personal.css" />
+    <title>探知寻趣手记 · 个人作品集</title>
   </head>
   <body>
-    <div id="app"></div>
-    <noscript>请开启浏览器的 JavaScript，以便兑换、答题和查看结果。</noscript>
-    <script type="module" src="/src/main.js"></script>
+    <header class="site-header page-width">
+      <a class="site-name" href="/">
+        <span class="site-mark" aria-hidden="true">✦</span>
+        探知寻趣手记
+      </a>
+      <nav aria-label="主导航">
+        <a class="work-link" href="#projects">看作品<span aria-hidden="true">↓</span></a>
+      </nav>
+    </header>
+
+    <main class="page-width">
+      <section class="hero" aria-labelledby="site-title">
+        <div>
+          <h1 id="site-title">把点子做成<span>可以玩的作品。</span></h1>
+          <p>这里收录我自己设计和制作的趣味测验、小游戏和网页实验。挑一个感兴趣的文件夹，点开就能玩。</p>
+        </div>
+        <div class="orbit" aria-hidden="true">
+          <span class="orbit-track"></span>
+          <span class="orbit-track orbit-track-cross"></span>
+          <span class="orbit-star"></span>
+          <span class="orbit-satellite"></span>
+          <span class="orbit-twinkle">✦</span>
+        </div>
+      </section>
+
+      <section class="projects" id="projects" aria-labelledby="projects-title">
+        <h2 id="projects-title">作品文件夹</h2>
+        <ul class="project-grid">
+          <li>
+            <a class="project-folder" href="/test" aria-labelledby="wanxiang-title" aria-describedby="wanxiang-description">
+              <div class="project-preview" aria-hidden="true">
+                <div class="preview-sheet preview-sheet-social">
+                  <img src="/art/social.webp" alt="" width="768" height="576" loading="lazy" />
+                </div>
+                <div class="preview-sheet preview-sheet-history">
+                  <img src="/art/history.webp" alt="" width="768" height="576" loading="lazy" />
+                </div>
+              </div>
+              <div class="folder-front">
+                <span class="folder-tab" aria-hidden="true">/test</span>
+                <div>
+                  <h3 id="wanxiang-title">万象测验馆</h3>
+                  <p id="wanxiang-description">从历史人物到社交动物，四个原创测验，选一个来试试。</p>
+                </div>
+                <span class="folder-arrow" aria-hidden="true">↗</span>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="signoff" aria-labelledby="signoff-title">
+        <div>
+          <h2 id="signoff-title">再做一点就睡。</h2>
+          <p>电脑都快会背这句话了。</p>
+        </div>
+        <img class="signoff-art" src="/portfolio/star-repair.webp" alt="小机器人试着把一颗星星插进老电脑" width="720" height="480" loading="lazy" decoding="async" />
+      </section>
+    </main>
   </body>
 </html>

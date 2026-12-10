@@ -1,21 +1,38 @@
-import { pageNames, testPath } from '../shared/links.mjs';
+import { pageNames, quizPaths, testPath } from '../shared/links.mjs';
+import { quizPageTitles } from './src/catalog.mjs';
+
+export function quizRedirect(path) {
+  const directory = path.replace(/\/index\.html$/, '/');
+  if (directory === quizPaths.home + '/') return quizPaths.home;
+
+  const oldPath = /^\/tests\/([a-z]+)(?:\/(quiz|result))?\/?$/.exec(path);
+  if (oldPath && Object.hasOwn(pageNames, oldPath[1])) return testPath(oldPath[1], oldPath[2] || 'detail');
+
+  const moved = quizPaths.home + directory;
+  if (Object.hasOwn(quizPageTitles, moved)) return moved;
+  if (Object.hasOwn(quizPageTitles, moved + '/')) return moved + '/';
+  if (Object.hasOwn(quizPageTitles, path + '/')) return path + '/';
+  return null;
+}
 
 export function staticResponse(request, files) {
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
   const url = new URL(request.url);
   const path = url.pathname;
-  const oldPath = /^\/tests\/([a-z]+)(?:\/(quiz|result))?\/?$/.exec(path);
-  if (oldPath && Object.hasOwn(pageNames, oldPath[1])) {
-    url.pathname = testPath(oldPath[1], oldPath[2] || 'detail');
+  const redirect = quizRedirect(path);
+  if (redirect) {
+    url.pathname = redirect;
     return Response.redirect(url.href, 308);
   }
-  if (!path.endsWith('/') && Object.hasOwn(files, path + '/index.html')) {
+  if (path !== quizPaths.home && !path.endsWith('/') && Object.hasOwn(files, path + '/index.html')) {
     url.pathname += '/';
     return Response.redirect(url.href, 308);
   }
-  const filename = path.endsWith('/') ? path + 'index.html' : path;
+  const folder = path === quizPaths.home ? path + '/' : path;
+  const filename = folder.endsWith('/') ? folder + 'index.html' : path;
   const found = Object.hasOwn(files, filename);
-  const file = found ? files[filename] : files['/404.html'];
+  const missing = path.startsWith(quizPaths.home + '/') ? files[quizPaths.home + '/404.html'] : null;
+  const file = found ? files[filename] : missing || { type: 'text/plain; charset=utf-8', content: '页面未找到' };
   const headers = {
     'Content-Type': file.type,
     'Cache-Control': found && path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',

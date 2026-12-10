@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { catalog, cover, testPath } from '../catalog.mjs';
+import { catalog, cover, quizPaths, testPath } from '../catalog.mjs';
 import { api, attemptPath } from '../client.mjs';
 const entries = ref(null);
 const error = ref('');
@@ -19,7 +19,7 @@ onMounted(load);
     <p v-if="error" class="error" role="alert">{{ error }} <button class="text-link" @click="load">重新加载</button></p>
     <p v-else-if="!entries" class="field-note" role="status">正在读取…</p>
     <div v-else-if="!books.length" class="empty-panel"><i class="ticket-icon large-ticket" aria-hidden="true"></i><h2>还没有已兑换的测验</h2>
-      <p>输入订单中的兑换码。换过浏览器，也可以用原码找回答卷。</p><a class="button" href="/redeem/">兑换测验</a></div>
+      <p>输入订单中的兑换码。换过浏览器，也可以用原码找回答卷。</p><a class="button" :href="quizPaths.redeem">兑换测验</a></div>
     <div v-else class="library-list">
       <article v-for="item in books" :key="item.slug" class="library-item">
         <img :src="cover(item.slug)" :alt="item.alt" width="180" height="135">

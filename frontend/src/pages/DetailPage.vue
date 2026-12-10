@@ -1,6 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue';
-import { cover } from '../catalog.mjs';
+import { cover, quizPaths } from '../catalog.mjs';
 import { api, attemptPath, startQuiz, testApi } from '../client.mjs';
 import RedeemForm from '../components/RedeemForm.vue';
 
@@ -24,7 +24,7 @@ onMounted(load);
 </script>
 
 <template>
-  <p class="crumb"><a href="/#catalog">测验目录</a><span>/</span>{{ book.name }}</p>
+  <p class="crumb"><a :href="quizPaths.home + '#catalog'">测验目录</a><span>/</span>{{ book.name }}</p>
   <article class="detail-layout">
     <div class="detail-print"><img :src="cover(book.slug)" :alt="book.alt" width="768" height="576"><div class="print-caption">{{ book.name }}<span>{{ book.group }}</span></div></div>
     <div class="detail-copy">

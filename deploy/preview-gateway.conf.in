@@ -49,7 +49,7 @@ http {
       add_header Cache-Control "no-store" always;
       add_header Referrer-Policy no-referrer always;
       add_header X-Robots-Tag "noindex, nofollow" always;
-      return 303 /;
+      return 303 /test;
     }
 
     location ~* ^/(manage|api/merchant)(/|$) { return 404; }

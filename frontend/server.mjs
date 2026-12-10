@@ -6,7 +6,7 @@ import { publicFiles } from './files.mjs';
 import { staticResponse } from './static.mjs';
 
 export async function startFrontend() {
-  if (!existsSync(new URL('./dist/index.html', import.meta.url))) {
+  if (!existsSync(new URL('./dist/index.html', import.meta.url)) || !existsSync(new URL('./dist/test/index.html', import.meta.url))) {
     const { buildFrontend } = await import('./build.mjs');
     await buildFrontend();
   }

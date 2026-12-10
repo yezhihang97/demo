@@ -1,5 +1,5 @@
-import { testPath } from '../../shared/links.mjs';
-export { testPath };
+import { quizPaths, testPath } from '../../shared/links.mjs';
+export { quizPaths, testPath };
 
 export const catalog = [
   {
@@ -28,7 +28,25 @@ export const catalog = [
   }
 ];
 
-export const sections = { '/': 'home', '/redeem/': 'redeem', '/library/': 'library', '/manage/': 'manage' };
+const sections = {
+  [quizPaths.home]: 'home',
+  [quizPaths.home + '/']: 'home',
+  [quizPaths.redeem]: 'redeem',
+  [quizPaths.library]: 'library',
+  [quizPaths.manage]: 'manage'
+};
+
+export const quizPageTitles = Object.fromEntries([
+  [quizPaths.redeem, '兑换测验'],
+  [quizPaths.library, '我的测验'],
+  [quizPaths.manage, '兑换码管理'],
+  ...catalog.flatMap(item => [
+    [testPath(item.slug), item.title],
+    [testPath(item.slug, 'quiz'), item.name + ' · 答题'],
+    [testPath(item.slug, 'result'), item.name + ' · 结果']
+  ])
+]);
+
 export const cover = slug => '/art/' + slug + '.webp';
 
 export function resolvePage(pathname) {

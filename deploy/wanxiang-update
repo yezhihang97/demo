@@ -13,6 +13,7 @@ esac
 root=/opt/wanxiang-quiz
 service=wanxiang-quiz.service
 config=/etc/wanxiang-quiz/app.env
+site_patch=/etc/wanxiang-quiz/site.patch
 database=/var/lib/wanxiang-quiz/quiz.sqlite
 backups=/var/backups/wanxiang-quiz
 repo=yezhihang97/demo
@@ -37,9 +38,16 @@ echo '正在读取 GitHub main 的版本…'
 commit=$("${fetch[@]}" -H 'Cache-Control: no-cache' "https://api.github.com/repos/$repo/git/ref/heads/main" |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])')
 [[ $commit =~ ^[a-f0-9]{40}$ ]] || { echo 'GitHub 返回的版本号无效。' >&2; exit 1; }
-release="$root/releases/$commit"
+patch_hash=
+if [[ -s $site_patch ]]; then
+  patch_hash=$(sha256sum < "$site_patch")
+  patch_hash=${patch_hash%% *}
+fi
+release_id="$commit${patch_hash:+-site-${patch_hash:0:12}}"
+release="$root/releases/$release_id"
 if [[ $mode == --status ]]; then
   printf '当前线上版本 %s\nGitHub main 版本 %s\n' "${previous##*/}" "$commit"
+  if [[ -n $patch_hash ]]; then printf '含本站改动的目标版本 %s\n' "$release_id"; fi
   if [[ $previous == "$release" ]]; then
     echo '已是最新版本。'
   else
@@ -50,7 +58,7 @@ if [[ $mode == --status ]]; then
   exit 0
 fi
 if [[ -z $mode && $previous == "$release" ]] && health; then
-  echo "已是最新版本 ${commit:0:12}，网站运行正常。"
+  echo "已是最新版本 $release_id，网站运行正常。"
   exit 0
 fi
 
@@ -89,16 +97,23 @@ candidate="$release"
 if [[ ! -d $release ]]; then
   echo "正在构建 ${commit:0:12} 的 Vue 页面和 Node.js 服务…"
   "${fetch[@]}" "https://codeload.github.com/$repo/tar.gz/$commit" -o "$work/source.tgz"
+  if [[ -n $patch_hash ]]; then
+    install -m 0644 "$site_patch" "$work/site.patch"
+    (cd "$work" && printf '%s  site.patch\n' "$patch_hash" | sha256sum --check --status)
+  fi
   "${isolated[@]}" -p User=wanxiang-build -p CacheDirectory=wanxiang-quiz-build -p CacheDirectoryMode=0700 \
     --setenv="HOME=$cache" --setenv="PATH=$toolchain/bin:/usr/bin:/bin" /bin/bash -euc '
       mkdir "$1"
       cd "$1"
       tar -xzf "$2" --strip-components=1 --no-same-owner
+      if [[ -f $3 ]] && ! git apply --reverse --check "$3" 2>/dev/null; then
+        git apply "$3"
+      fi
       npm ci --no-audit --no-fund
       npm run build:frontend
       npm prune --omit=dev --ignore-scripts --no-audit --no-fund
       test -s frontend/dist/index.html
-    ' build "$build" "$work/source.tgz"
+    ' build "$build" "$work/source.tgz" "$work/site.patch"
   candidate="$work/release"
   mkdir "$candidate"
   rsync -rlp --safe-links --chmod=u=rwX,go=rX \
@@ -147,7 +162,7 @@ systemctl restart "$service"
 for ((i=0; i<30; i++)); do
   if health; then
     rollback=false
-    echo "更新成功 ${commit:0:12}，网站运行正常。"
+    echo "更新成功 $release_id，网站运行正常。"
     exit 0
   fi
   sleep 1
