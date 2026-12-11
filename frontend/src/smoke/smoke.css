@@ -95,8 +95,10 @@ a { color: inherit; }
 .stage-caption > span { display: block; margin: 0 0 6px; color: #a9c3b2; font-size: .72rem; font-weight: 700; letter-spacing: .18em; }
 .stage-caption h1 { margin: 0; color: #f3f5e9; font-size: clamp(1.6rem, 3.8vw, 2.3rem); font-weight: 800; line-height: 1.12; letter-spacing: .12em; }
 .stage-caption p { margin: 8px 0 0; color: #d3e3d7; font-size: .83rem; }
+.stage-caption .exhale-hint { color: #c9ffe2; font-weight: 750; font-variant-numeric: tabular-nums; }
 .stage-meter { position: absolute; pointer-events: none; bottom: 31px; left: 50%; width: min(30%, 130px); height: 3px; border-radius: 10px; overflow: hidden; transform: translateX(-50%); background: #06332b; }
 .stage-meter i { display: block; height: 100%; background: linear-gradient(90deg,#a3c4a9,#f8c47b); }
+.stage-meter.exhale-meter i { background: #a2edc2; }
 .stage-footer { position: absolute; pointer-events: none; bottom: 12px; inset-inline: 16px; display: flex; justify-content: space-between; align-items: center; color: #b4c9bc; font-size: .66rem; font-variant-numeric: tabular-nums; }
 .challenge-hud { position: absolute; inset: 82px 17px auto auto; display: flex; align-items: center; justify-content: space-between; gap: 9px; padding: 8px; background: #1b2c23ed; border: 1px solid #6e907b; border-radius: 9px; font-size: .78rem; }
 .challenge-hud div { display: grid; gap: 3px; }
@@ -104,12 +106,16 @@ a { color: inherit; }
 .challenge-hud button { background: none; border: 0; min-height: 34px; min-width: 30px; font-size: 1.1rem; }
 .challenge-target { position: absolute; pointer-events: none; border: 2px dashed #ffdf9a; border-radius: 50%; width: 46px; height: 46px; transform: translate(-50%,-50%); box-shadow: 0 0 15px #fbd48a6b; }
 
-.action-dock { display: grid; grid-template-columns: 1fr 2.3fr 1fr .95fr; gap: 8px; margin-top: 12px; padding: 7px; border: 1px solid var(--line); border-radius: 16px; background: #15221e; }
+.action-dock { display: grid; grid-template-columns: 1.15fr 1.8fr 1.15fr .9fr; gap: 8px; margin-top: 12px; padding: 7px; border: 1px solid var(--line); border-radius: 16px; background: #15221e; }
 .dock-button, .main-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; padding: 8px; border-radius: 10px; white-space: nowrap; font-size: .88rem; font-weight: 730; }
 .dock-button { color: #dce8df; background: #1b2c25; border: 1px solid #324b3e; }
 .dock-button:not(:disabled):hover, .utility-button:hover, .head-rank:hover, .head-account:hover { border-color: #739683; background: #263f35; }
 .main-action { background: linear-gradient(115deg,#ffdc9f,#eab373); color: #251d19; border: 1px solid #ffe0ac; letter-spacing: .04em; box-shadow: 0 1px 14px #ffc2762a; }
 .main-action:not(:disabled):hover { background: #ffe3b4; }
+.inhale-action { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.ring-action.ring-ready { border-color: #9acfb1; background: #b6ebca; color: #102a20; box-shadow: 0 0 16px #a9ecc639; }
+.ring-action.ring-ready:hover { background: #c9f4d9; color: #102a20; }
+.ring-ready .ring-icon { border-color: currentColor; }
 .fire-symbol { color: #69472f; font-size: 1.18rem; }
 .ash-icon { font-size: 1.1rem; color: var(--mint); }
 .ring-icon { width: 13px; height: 10px; border: 1.7px solid var(--mint); border-radius: 50%; transform: rotate(-24deg); }

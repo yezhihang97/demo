@@ -109,7 +109,7 @@ export function removeLocalWork(id, userId) {
 
 export const CHALLENGES = Object.freeze({
   rhythm: { title: '节奏蓄雾', description: '照提示按住相应时间，松手时越准确分数越高。', duration: 40_000, goal: 5 },
-  rings: { title: '烟圈穿环', description: '点火后触碰画布上的标记，再发出烟圈。连续命中可以加分。', duration: 45_000, goal: 6 },
+  rings: { title: '烟圈穿环', description: '按住画布上的标记吸气，松手后点「吐烟圈」。连续命中可以加分。', duration: 45_000, goal: 6 },
   trace: { title: '雾气描图', description: '点火后沿着画布上的标记滑动，依次画过九个点。', duration: 45_000, goal: 9 }
 });
 

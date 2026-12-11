@@ -7,6 +7,10 @@ import { challengeStep, createChallenge, decodeRecipe, decodeReplay } from './pl
 import WorkshopPanels from './WorkshopPanels.vue';
 
 const storage = 'smoke-workshop:';
+const ignitionMs = 490;
+const maxInhaleMs = 3000;
+const minInhaleMs = 120;
+const exhaleWindowMs = 5000;
 function readLocal(key, fallback) {
   try { return JSON.parse(localStorage.getItem(storage + key)) ?? fallback; } catch { return fallback; }
 }
@@ -32,6 +36,9 @@ const toast = ref('');
 const lit = ref(false);
 const progress = ref(0);
 const charging = ref(0);
+const ashLevel = ref(0);
+const inhaleMs = ref(0);
+const exhaleMs = ref(0);
 const draws = ref(0);
 const seconds = ref(0);
 const flash = ref(false);
@@ -55,6 +62,8 @@ let breath;
 let round = null;
 let lastPoint = { x: 0.5, y: 0.42 };
 let hold = null;
+let inhale = null;
+let exhale = null;
 let burnFrame = 0;
 let drawAt = 0;
 let lastTick = 0;
@@ -72,8 +81,42 @@ let authVersion = 0;
 const ready = computed(() => Boolean(user.value?.nickname));
 const currentStick = computed(() => STICKS.find(stick => stick.id === config.stick) || STICKS[0]);
 const currentScene = computed(() => SCENES.find(scene => scene.id === config.scene) || SCENES[0]);
-const status = computed(() => loading.value ? '正在连接' : lit.value ? '燃烧中' : '待点亮');
+const spent = computed(() => lit.value && progress.value >= 1);
+const canRing = computed(() => ready.value && !replaying.value && exhaleMs.value > 0);
+const canAsh = computed(() => ready.value && !replaying.value && lit.value && (spent.value ? ashLevel.value > 0 : ashLevel.value >= 0.025));
+const status = computed(() => {
+  if (loading.value) return '正在连接';
+  if (!lit.value) return '待点亮';
+  if (inhaleMs.value > 0) return inhaleMs.value === maxInhaleMs || spent.value ? '等待松手' : '吸气中';
+  if (canRing.value) return '吐气中';
+  return spent.value ? '已燃尽' : '燃烧中';
+});
+const stageHint = computed(() => {
+  if (replaying.value) return '回放一缕雾';
+  if (!lit.value) return config.input === 'tap' ? '点按画布点火' : '按住画布点火';
+  if (inhaleMs.value > 0) {
+    if (spent.value) return '烟纸已燃尽，松手吐气';
+    if (inhaleMs.value === maxInhaleMs) return '已吸满 3 秒，松手吐气';
+    return `吸气 ${(inhaleMs.value / 1000).toFixed(1)} / 3.0 秒`;
+  }
+  if (canRing.value) return `吐气中 · 还可吐烟圈 ${Math.ceil(exhaleMs.value / 1000)} 秒`;
+  if (spent.value) return '点「弹烟灰」清掉最后一截灰';
+  if (config.input === 'tap') return '轻点吸气，抬手后可吐烟圈';
+  return micOn.value ? '气流或长按吸气，最多 3 秒' : '按住吸气，最多 3 秒 · 松手吐气';
+});
+const mainLabel = computed(() => {
+  if (!ready.value) return '登录开始';
+  if (!lit.value) return '点火';
+  if (inhaleMs.value > 0 && (inhaleMs.value === maxInhaleMs || spent.value)) return '松手吐气';
+  if (spent.value) return '已燃尽';
+  return config.input === 'tap' ? '吸一口' : '按住吸气';
+});
 const progressPercent = computed(() => Math.round((1 - progress.value) * 100));
+const meterPercent = computed(() => {
+  if (canRing.value) return exhaleMs.value / exhaleWindowMs * 100;
+  if (inhaleMs.value) return inhaleMs.value / maxInhaleMs * 100;
+  return charging.value ? charging.value * 100 : progressPercent.value;
+});
 const timeText = computed(() => String(Math.floor(seconds.value / 60)).padStart(2, '0') + ':' + String(seconds.value % 60).padStart(2, '0'));
 const shortSticks = computed(() => [currentStick.value, ...STICKS.filter(stick => stick.id !== config.stick)].slice(0, 3));
 const rackStyle = stick => ({ '--paper': stick.paper, '--accent': stick.accent, '--filter': stick.filter });
@@ -269,8 +312,9 @@ async function enableMic() {
 }
 
 function disableMic() {
-  breath?.stop();
   micOn.value = false;
+  if (inhale?.source === 'mic') cancelInhale();
+  breath?.stop();
   micLevel.value = 0;
   if (config.input === 'mic') config.input = 'hold';
 }
@@ -298,6 +342,7 @@ function ignite() {
   sound?.resume().catch(() => {});
   lit.value = true;
   progress.value = 0;
+  ashLevel.value = 0;
   draws.value = 0;
   seconds.value = 0;
   rememberChoice('sticks', config.stick);
@@ -312,37 +357,78 @@ function ignite() {
       })
   };
   pushEffect('ignite', { power: 0.85 });
-  stage?.setBurn({ lit: true, progress: 0, charging: 0 });
+  stage?.setBurn({ lit: true, progress: 0, charging: 0, ash: 0, burning: false });
 }
 
-function puff(strength = 0.42, duration = 1.15) {
-  if (!requirePlayer() || !lit.value || !round) return;
+function burnPaper(amount) {
+  const consumed = Math.min(1 - progress.value, amount);
+  if (consumed <= 0) return;
+  progress.value += consumed;
+  ashLevel.value = Math.min(1, ashLevel.value + consumed * 3.6);
+}
+
+function closeExhale() {
+  exhale = null;
+  exhaleMs.value = 0;
+}
+
+function startInhale(source, now) {
+  if (inhale || !lit.value || spent.value || panel.value || replaying.value) return;
+  closeExhale();
+  inhale = { source, start: now, duration: 0 };
+}
+
+function advanceInhale(now) {
+  const duration = Math.min(maxInhaleMs, Math.max(inhale.duration, now - inhale.start));
+  burnPaper((duration - inhale.duration) / 24500);
+  inhale.duration = duration;
+  inhaleMs.value = duration;
+}
+
+function cancelInhale() {
+  inhale = null;
+  inhaleMs.value = 0;
+}
+
+function releaseInhale(source, now) {
+  if (inhale?.source !== source) return;
+  advanceInhale(now);
+  const duration = inhale.duration;
+  cancelInhale();
+  if (duration >= minInhaleMs) beginExhale(now, duration);
+}
+
+function beginExhale(now, duration) {
   draws.value++;
   records.draws++;
-  const power = Math.min(1, Math.max(0.15, strength));
-  pushEffect('puff', { power, color: config.color });
-  challengeAction('puff', { duration });
-  if (duration > 1.94 && duration < 2.07 && !records.secret) {
+  const power = 0.24 + duration / maxInhaleMs * 0.76;
+  const secret = duration > 1940 && duration < 2070 && !records.secret;
+  pushEffect('puff', { power, duration: duration / 1000, color: config.color });
+  challengeAction('puff', { duration: duration / 1000 });
+  if (secret) {
     records.secret = true;
-    pushEffect('ring', { power: 1, shape: 'star', color: '#f7c77d' });
-    notice('恰好 2 秒，发现隐藏星光');
+    notice('恰好 2 秒，点「吐烟圈」送出星光');
   }
-  progress.value = Math.min(1, progress.value + 0.085 + power * 0.15);
-  if (progress.value >= 1) void finish('burned');
+  exhale = { until: now + exhaleWindowMs, power, secret };
+  exhaleMs.value = exhaleWindowMs;
 }
 
 function ring() {
-  if (!requirePlayer() || !lit.value) { if (ready.value) notice('点亮后可以吐烟圈'); return; }
+  if (!canRing.value || !exhale || performance.now() >= exhale.until) return;
+  const { power, secret } = exhale;
+  closeExhale();
   records.rings++;
   const aim = challenge.value?.mode === 'rings' ? lastPoint : {};
-  pushEffect('ring', { ...aim, shape: config.shape, color: config.color, formation: config.formation, power: 0.65 });
+  pushEffect('ring', { ...aim, shape: secret ? 'star' : config.shape, color: secret ? '#f7c77d' : config.color, formation: config.formation, power });
   challengeAction('ring', lastPoint);
 }
 
 function ash() {
-  if (!requirePlayer() || !lit.value) { if (ready.value) notice('点亮后可以弹烟灰'); return; }
+  if (!canAsh.value) return;
+  const power = 0.25 + ashLevel.value * 0.65;
+  ashLevel.value = 0;
   records.ashes++;
-  pushEffect('ash', { ash: config.ash, power: 0.75 });
+  pushEffect('ash', { ash: config.ash, power });
 }
 
 async function finish(outcome) {
@@ -352,11 +438,12 @@ async function finish(outcome) {
   round = null;
   lit.value = false;
   progress.value = 0;
-  charging.value = 0;
+  ashLevel.value = 0;
   seconds.value = 0;
   cancelHold();
+  closeExhale();
   if (pendingStick.value) { config.stick = pendingStick.value; pendingStick.value = ''; }
-  stage?.setBurn({ lit: false, progress: 0, charging: 0 });
+  stage?.setBurn({ lit: false, progress: 0, charging: 0, ash: 0, burning: false });
   if (breathCount) records.played++;
   const receipt = await completed.receipt;
   if (!receipt?.id || user.value?.id !== completed.owner) return;
@@ -374,64 +461,100 @@ async function finish(outcome) {
   } catch (error) { notice(error.message); }
 }
 
-function mainAction() {
-  if (replaying.value) return;
-  if (lit.value) puff(); else ignite();
+function mainAction(event) {
+  if (replaying.value || !requirePlayer()) return;
+  if (!lit.value) ignite();
+  else if (!spent.value && !inhale && (config.input === 'tap' || event?.detail === 0)) {
+    const duration = 850;
+    burnPaper(duration / 24500);
+    beginExhale(performance.now(), duration);
+  }
 }
 
-function cancelHold() { hold = null; charging.value = 0; }
+function cancelHold() {
+  hold = null;
+  charging.value = 0;
+  cancelInhale();
+}
 
-function onGesture(event) {
+function onGesture(event, source = 'canvas') {
   const { type, x, y } = event;
-  if (type === 'cancel') { cancelHold(); return; }
+  if (type !== 'down' && hold?.source !== source) return;
+  if (type === 'cancel') {
+    if (inhale?.source === source) cancelInhale();
+    hold = null;
+    charging.value = 0;
+    return;
+  }
   if (Number.isFinite(x) && Number.isFinite(y)) lastPoint = { x, y };
   if (replaying.value) return;
   if (type === 'down') {
-    if (!requirePlayer() || panel.value) return;
+    if (hold || panel.value || !requirePlayer()) return;
     sound?.resume().catch(() => {});
-    hold = { at: performance.now(), lit: lit.value, x, y, distance: 0, fired: false };
-  } else if (type === 'move' && hold && lit.value) {
+    const at = performance.now();
+    hold = { source, at, lit: lit.value, x, y, distance: 0, fired: false };
+    if (hold.lit && config.input !== 'tap') startInhale(source, at);
+  } else if (type === 'move' && lit.value) {
     const dx = x - hold.x, dy = y - hold.y;
     if (Math.hypot(dx, dy) < 0.014 || performance.now() - drawAt < 35) return;
     drawAt = performance.now();
     hold.distance += Math.hypot(dx, dy);
     hold.x = x;
     hold.y = y;
+    if (hold.distance > 0.07 && inhale?.source === source) cancelInhale();
     if (hold.distance > 0.045) {
       stage?.emit('drag', { x, y, dx, dy });
       pushEffect('draw', { x, y, dx, dy, color: config.color, power: 0.35 });
       challengeAction('draw', { x, y });
     }
-  } else if (type === 'up' && hold) {
+  } else if (type === 'up') {
     const active = hold;
-    const duration = (performance.now() - active.at) / 1000;
-    cancelHold();
+    hold = null;
+    charging.value = 0;
     if (active.fired || active.distance > 0.07) return;
-    if (config.input === 'tap') mainAction();
-    else if (active.lit && lit.value && duration >= 0.12) puff(duration / 2.45, duration);
-    else if (!lit.value && config.input !== 'tap') notice('按住画面，等火光亮起');
+    if (config.input === 'tap') mainAction({ detail: 0 });
+    else if (active.lit) releaseInhale(source, performance.now());
+    else if (!lit.value) notice('按住画面，等火光亮起');
   }
+}
+
+function dockGesture(type, event) {
+  if (type === 'down') {
+    if (!ready.value || !lit.value || spent.value || config.input === 'tap' || event.button !== 0) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  }
+  onGesture({ type }, `dock:${event.pointerId}`);
+}
+
+function dockKey(type) {
+  if (ready.value && lit.value && config.input !== 'tap') onGesture({ type }, 'dock-key');
+  else if (type === 'up') mainAction({ detail: 0 });
 }
 
 function tick(now) {
   const elapsed = lastTick ? Math.min(120, now - lastTick) : 0;
   lastTick = now;
-  if (hold) {
-    const duration = now - hold.at;
-    if (!hold.lit && !hold.fired && config.input !== 'tap' && duration >= 490) {
+  if (hold && !hold.lit && !hold.fired && config.input !== 'tap') {
+    charging.value = Math.max(0, Math.min(1, (now - hold.at) / ignitionMs));
+    if (charging.value >= 1) {
       hold.fired = true;
+      charging.value = 0;
       ignite();
     }
-    charging.value = hold.fired || hold.distance > 0.07 ? 0 : Math.min(1, duration / (hold.lit ? 2650 : 490));
+  }
+  if (exhale) {
+    exhaleMs.value = Math.max(0, exhale.until - now);
+    if (!exhaleMs.value) closeExhale();
   }
   if (lit.value && round && !panel.value && !document.hidden && !replaying.value) {
-    progress.value = Math.min(1, progress.value + elapsed / 98000);
+    burnPaper(elapsed / 150000);
+    if (inhale) advanceInhale(now);
     seconds.value = Math.floor((now - round.start) / 1000);
-    if (progress.value === 1) void finish('burned');
+    if (spent.value && !inhale && !exhale && !ashLevel.value) void finish('burned');
   }
   if (challenge.value && !challenge.value.done && now % 500 < elapsed) challengeAction('tick');
   if (recording.value && now - recordingStart > 30000) toggleRecording();
-  stage?.setBurn({ lit: lit.value || replaying.value, progress: progress.value, charging: charging.value });
+  stage?.setBurn({ lit: lit.value || replaying.value, progress: progress.value, charging: inhaleMs.value ? inhaleMs.value / maxInhaleMs : charging.value, ash: ashLevel.value, burning: !!inhale && inhale.duration < maxInhaleMs && !spent.value });
   burnFrame = requestAnimationFrame(tick);
 }
 
@@ -453,6 +576,8 @@ function play(events) {
   if (!Array.isArray(events) || !events.length) return;
   const valid = events.filter(item => Number.isFinite(item?.at) && item.at >= 0 && item.at <= 30000 && ['ignite', 'puff', 'ring', 'ash', 'draw'].includes(item.type)).slice(0, 180).sort((a, b) => a.at - b.at);
   if (!valid.length) return;
+  cancelHold();
+  closeExhale();
   let current = 0;
   const begin = performance.now();
   replaying.value = true;
@@ -530,7 +655,7 @@ function keyDown(event) {
   if (panel.value || event.repeat || event.target?.closest('input,select,textarea,button,a')) return;
   if (event.code === 'Space') {
     event.preventDefault();
-    onGesture({ type: 'down', ...lastPoint });
+    onGesture({ type: 'down', ...lastPoint }, 'keyboard');
   } else if (event.key.toLowerCase() === 'r') ring();
   else if (event.key.toLowerCase() === 'a') ash();
 }
@@ -548,19 +673,32 @@ function trapDialog(event) {
 }
 
 function keyUp(event) {
-  if (event.code === 'Space' && hold && !panel.value) { event.preventDefault(); onGesture({ type: 'up', ...lastPoint }); }
+  if (event.code === 'Space' && hold?.source === 'keyboard' && !panel.value) {
+    event.preventDefault();
+    onGesture({ type: 'up', ...lastPoint }, 'keyboard');
+  }
 }
 
 function markOffline() { offline.value = true; }
 function markOnline() { refreshAccount(); toPresence(); }
-function onVisibility() { if (document.hidden) { cancelHold(); if (micOn.value) disableMic(); } }
+function onVisibility() {
+  if (!document.hidden) return;
+  cancelHold();
+  closeExhale();
+  if (micOn.value) disableMic();
+}
 
 onMounted(async () => {
   stage = createStage(canvas.value, { onGesture });
   sound = createAudio();
   breath = createBreathMonitor({
     onLevel(level) { micLevel.value = Number.isFinite(level) ? level : 0; },
-    onBreath(active) { if (micOn.value && lit.value && active) puff(0.63, 1.3); },
+    onBreath(active) {
+      if (!micOn.value || !lit.value) return;
+      const now = performance.now();
+      if (active) startInhale('mic', now);
+      else releaseInhale('mic', now);
+    },
     onError() { disableMic(); notice('麦克风暂不可用，可以继续触屏'); }
   });
   stage.setConfig({ ...config });
@@ -660,18 +798,20 @@ onBeforeUnmount(() => {
           <div class="stage-caption">
             <span>{{ currentStick.series }}</span>
             <h1>{{ currentStick.name }}</h1>
-            <p v-if="replaying">回放一缕雾</p>
-            <p v-else-if="!lit">{{ config.input === 'tap' ? '点按画布点火' : '按住画布点火' }}</p>
-            <p v-else>{{ config.input === 'mic' && micOn ? '麦克风控制 · 触屏也可用' : config.input === 'tap' ? '轻点画布吐出一缕雾' : '按住蓄雾，松手吐雾' }}</p>
+            <p id="stage-hint" :class="{'exhale-hint': canRing}">{{ stageHint }}</p>
           </div>
-          <div class="stage-meter" aria-hidden="true"><i :style="{width: (charging > 0 ? charging * 100 : progressPercent) + '%'}"></i></div>
+          <div class="stage-meter" :class="{'exhale-meter': canRing}" aria-hidden="true"><i :style="{width: meterPercent + '%'}"></i></div>
           <div class="stage-footer" aria-hidden="true"><span>{{ currentScene.name }}</span><span>{{ recording ? '● 录制中' : lit ? `${draws} 口 · 余量 ${progressPercent}%` : '空闲' }}</span></div>
         </div>
 
         <div class="action-dock" aria-label="烟雾操作">
-          <button type="button" class="dock-button" @click="ash"><span aria-hidden="true" class="ash-icon">⋰</span>弹灰</button>
-          <button type="button" class="main-action" @click="mainAction"><span aria-hidden="true" class="fire-symbol">✦</span>{{ ready ? (lit ? '吸一口' : '点火') : '登录开始' }}</button>
-          <button type="button" class="dock-button" @click="ring"><span aria-hidden="true" class="ring-icon"></span>吐圈</button>
+          <button type="button" class="dock-button" :disabled="!canAsh" @click="ash"><span aria-hidden="true" class="ash-icon">⋰</span>弹烟灰</button>
+          <button type="button" class="main-action inhale-action" :disabled="replaying || (spent && !inhaleMs)" aria-describedby="stage-hint" @click="mainAction"
+            @pointerdown="dockGesture('down', $event)" @pointerup="dockGesture('up', $event)" @pointercancel="dockGesture('cancel', $event)" @lostpointercapture="dockGesture('cancel', $event)"
+            @keydown.space.enter.prevent.stop="dockKey('down')" @keyup.space.enter.prevent.stop="dockKey('up')" @blur="onGesture({type: 'cancel'}, 'dock-key')" @contextmenu.prevent>
+            <span aria-hidden="true" class="fire-symbol">✦</span>{{ mainLabel }}
+          </button>
+          <button type="button" class="dock-button ring-action" :disabled="!canRing" :class="{'ring-ready': canRing}" aria-describedby="stage-hint" @click="ring"><span aria-hidden="true" class="ring-icon"></span>吐烟圈</button>
           <button type="button" class="dock-button" :disabled="!lit" @click="finish('extinguished')"><span aria-hidden="true" class="stop-icon"></span>熄灭</button>
         </div>
 
