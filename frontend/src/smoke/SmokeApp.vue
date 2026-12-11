@@ -198,6 +198,10 @@ watch(config, () => {
 });
 watch(currentStick, stick => stage?.setStick(stick));
 watch(records, updatePreferences);
+watch(pickingStick, picker => {
+  document.documentElement.classList.toggle('smoke-stage-active', !picker);
+  if (!picker) window.scrollTo(0, 0);
+}, { flush: 'post' });
 
 function open(value) {
   if (!panel.value) returnFocus = document.activeElement;
@@ -295,7 +299,6 @@ function showStickPicker() {
 
 function showStage() {
   pickingStick.value = '';
-  window.scrollTo(0, 0);
   nextTick(() => canvas.value?.focus({ preventScroll: true }));
 }
 
@@ -770,6 +773,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  document.documentElement.classList.remove('smoke-stage-active');
   cancelAnimationFrame(burnFrame);
   cancelAnimationFrame(replayFrame);
   clearTimeout(flashTimer);

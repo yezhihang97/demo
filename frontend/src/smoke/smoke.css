@@ -129,29 +129,65 @@ input[type='color'] { width: 100%; min-height: 29px; padding: 3px; border: 1px s
 .scene-choice .scene-window { min-height: 68px; margin-bottom: 8px; }
 .smoke-toast { position: fixed; z-index: 100; bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 10px)); left: 50%; transform: translateX(-50%); max-width: min(90%,490px); padding: 11px 16px; border: 1px solid #547362; border-radius: 12px; background: #244036; color: #e9f4e8; box-shadow: 0 10px 30px #0006; font-size: .86rem; text-align: center; pointer-events: none; }
 
-@media (max-width: 680px) {
+@media (max-width: 680px), (pointer: coarse) and (max-height: 600px) {
   body { background: #0b1513; }
   .smoke-app { padding: 0 12px; padding-left: max(12px,env(safe-area-inset-left,0px)); padding-right: max(12px,env(safe-area-inset-right,0px)); }
-  .smoke-app.stage-open { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; }
-  .stage-open main, .stage-open .workbench-stage { display: flex; flex: 1; flex-direction: column; }
+  :root.smoke-stage-active, :root.smoke-stage-active body { inline-size: 100%; max-inline-size: 100%; overflow: hidden; overscroll-behavior: none; }
+  :root.smoke-stage-active body {
+    display: flex;
+    flex-direction: column;
+    block-size: 100vh;
+    block-size: 100svh;
+    block-size: 100dvh;
+    padding-block-end: env(safe-area-inset-bottom,0px);
+  }
+  .smoke-stage-active #smoke-app, .smoke-app.stage-open, .stage-open > main, .stage-open .workbench-stage {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+  .smoke-stage-active #smoke-app, .smoke-app.stage-open { inline-size: 100%; }
+  .stage-open .smoke-header, .stage-open .smoke-footer { flex: none; }
+  :root.smoke-stage-active body > .site-registration {
+    flex: none;
+    min-inline-size: 0;
+    gap: 4px 10px;
+    padding: 0 max(12px,env(safe-area-inset-right,0px)) 10px max(12px,env(safe-area-inset-left,0px));
+    font-size: .75rem;
+    line-height: 1.35;
+  }
+  :root.smoke-stage-active body > .site-registration a { min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere; }
   .smoke-header { min-height: 66px; gap: 9px; padding-top: env(safe-area-inset-top,0px); }
   .brand-ember { width: 36px; height: 36px; flex-basis: 36px; border-radius: 10px; }
   .smoke-brand { gap: 8px; font-size: .91rem; letter-spacing: 0; }
   .smoke-brand small { font-size: .53rem; letter-spacing: .15em; }
   .smoke-head-nav { gap: 5px; }
   .head-control { min-height: 37px; padding: 0 8px; gap: 4px; font-size: .74rem; }
-  .stage-frame { flex: 1; height: auto; min-height: 320px; border-radius: 16px; }
+  .stage-open .stage-frame { flex: 1 1 0; height: auto; min-height: 0; max-inline-size: 100%; border-radius: 16px; }
   .stage-overlay { inset: 14px 13px auto; }
   .stage-stats { gap: 6px; padding: 7px; }
   .stage-stats > span + span { padding-left: 6px; }
   .stage-hint { bottom: 37px; font-size: .76rem; }
-  .action-dock { flex: none; margin-top: 9px; }
-  .dock-button { min-height: 56px; padding: 5px; gap: 5px; font-size: .76rem; }
+  .action-dock { flex: none; grid-template-columns: minmax(0,1fr) minmax(88px,1.1fr) minmax(0,1fr); margin-top: 9px; }
+  .dock-button { min-width: 0; min-height: 56px; padding: 5px; gap: 5px; font-size: .76rem; }
   .smoke-footer { padding-top: 10px; gap: 8px; }
-  .stage-open .smoke-footer { padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)); }
+  .stage-open .smoke-footer { padding: 8px 0 9px; }
   .smoke-backdrop { align-items: end; padding-inline: 8px; }
   .smoke-dialog { max-height: 88dvh; border-radius: 16px 16px 12px 12px; }
   .scene-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+
+  @media (max-height: 500px) {
+    .stage-open .smoke-header { min-height: 50px; }
+    .stage-open .workbench-stage { margin-top: 7px; }
+    .stage-open .stage-overlay { inset-block-start: 8px; }
+    .stage-open .stage-hint { bottom: 26px; }
+    .stage-open .stage-footer { bottom: 8px; }
+    .stage-open .action-dock { margin-top: 6px; }
+    .stage-open .dock-button { min-height: 44px; }
+    .stage-open .smoke-footer { padding-block: 5px; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
