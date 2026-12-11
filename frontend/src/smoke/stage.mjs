@@ -404,13 +404,11 @@ function paintFilterPattern(ctx, x, y, w, h, stick) {
 }
 
 const ashNoise = seeded(35173);
-const ashGranules = Array.from({ length: 170 }, () => [ashNoise(), ashNoise(), ashNoise(), ashNoise()]);
+const ashGranules = Array.from({ length: 270 }, () => [ashNoise(), ashNoise(), ashNoise(), ashNoise()]);
 const ashCrown = [0.44, 0.32, 0.09, 0.28, 0.07, 0.17, 0.03, 0.14, 0, 0.33, 0.16, 0.4, 0.48];
+const ashBurstTimes = [.04, .18, .34, .51, .70, .88];
+const reducedAshBurstTimes = [.08, .32, .62, .88];
 const charEdge = [0.22, 0.16, 0.43, 0.30, 0.57, 0.39, 0.21, 0.46, 0.24, 0.32, 0.12, 0.36, 0.23];
-
-function retainedHeight({ stem, tip, freshTip }, ash) {
-  return Math.min(ash * stem * 1.31, (tip - freshTip) * .91);
-}
 
 function scorchOffset(stem, fraction) {
   const index = fraction * (charEdge.length - 1);
@@ -429,55 +427,63 @@ function traceScorch(ctx, left, tip, stem, depth, reverse = false, bottom = Infi
   }
 }
 
-function paintAsh(ctx, { x, tip, stem }, height) {
-  if (height < .45) return;
-  const top = tip - height;
-  const rim = stem * .48;
-  const width = rim * 2;
-  const left = x - rim;
-  const right = x + rim;
-  const crownAmplitude = Math.min(height * .39, stem * .16);
+function paintAsh(ctx, { x, top, bottom, stem, grainStart, grainLength, crumbling }) {
+  const height = bottom - top;
+  if (height < .2) return;
+  const left = x - stem * .5;
+  const right = x + stem * .5;
+  const edgeStep = 4.8;
+  const rows = Math.floor((height - 1) / edgeStep);
+  const cap = Math.min(.13 * stem, .42 * height);
+  const end = bottom + .65;
   ctx.save();
   ctx.beginPath();
-  ctx.moveTo(left + .6, tip + .1);
-  ctx.lineTo(left + rim * .09, top + height * .64);
-  ctx.lineTo(left + rim * .06, top + height * .40);
   for (let i = 0; i < ashCrown.length; i += 1) {
-    ctx.lineTo(left + .9 + (width - 1.8) * i / (ashCrown.length - 1), top + ashCrown[i] * crownAmplitude);
+    const px = left + .35 + (stem - .7) * i / (ashCrown.length - 1);
+    const erosion = (.5 + .5 * Math.sin(i * 2.33 + (top - grainStart) * .38)) * crumbling * stem * .13;
+    const py = Math.min(bottom, top + ashCrown[i] * cap + erosion);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
   }
-  ctx.lineTo(right - rim * .16, top + height * .39);
-  ctx.lineTo(right - rim * .05, top + height * .71);
-  ctx.lineTo(right - .4, tip + .1);
+  for (let row = 1; row <= rows; row++) {
+    ctx.lineTo(right - ashCrown[(row * 5) % ashCrown.length] * stem * .16, top + row * edgeStep);
+  }
+  ctx.lineTo(right - .45, end);
+  ctx.lineTo(left + .45, end);
+  for (let row = rows; row > 0; row--) {
+    ctx.lineTo(left + ashCrown[(row * 7 + 2) % ashCrown.length] * stem * .16, top + row * edgeStep);
+  }
   ctx.closePath();
   ctx.clip();
   ctx.fillStyle = gradient(ctx, left, 0, right, 0,
-    [[0, '#37362e'], [.18, '#66665d'], [.43, '#aaa598'], [.59, '#b7b1a2'], [.78, '#77756a'], [1, '#3b3a32']]);
-  ctx.fillRect(left, top, width, height + 1);
+    [[0, '#514b41'], [.17, '#81796d'], [.39, '#b5ad9e'], [.59, '#aaa294'], [.83, '#777166'], [1, '#49433a']]);
+  ctx.fillRect(left, top, stem, end - top);
 
-  const textureHeight = Math.max(height, 5);
   for (const [u, v, brightness, span] of ashGranules) {
-    const py = tip - textureHeight * v;
-    if (py < top) continue;
-    const grain = Math.max(.5, stem * (.018 + span * .060));
-    ctx.fillStyle = brightness < .36 ? 'rgba(38,31,25,.67)' : brightness < .68 ? 'rgba(109,98,86,.66)' : 'rgba(234,231,216,.64)';
-    ctx.fillRect(left + u * width, py, grain * 1.56, grain * .72);
+    const py = grainStart + grainLength * v;
+    if (py < top || py >= end) continue;
+    const grain = Math.max(.48, stem * (.018 + span * .064));
+    ctx.fillStyle = brightness < .38 ? 'rgba(31,25,20,.60)' : brightness < .72 ? 'rgba(183,170,146,.46)' : 'rgba(231,224,206,.58)';
+    ctx.fillRect(left + u * stem, py, grain * 1.58, grain * .84);
   }
 
-  ctx.strokeStyle = 'rgba(47,40,31,.49)';
+  ctx.strokeStyle = 'rgba(37,29,23,.50)';
   ctx.lineWidth = .65;
-  for (let depth = 3.3; depth < height; depth += 3.7) {
-    const py = tip - depth;
-    const wobble = Math.sin(depth * 2.9) * stem * .07;
-    ctx.beginPath();
-    ctx.moveTo(left + 1.3, py + wobble * .42);
-    ctx.lineTo(left + width * .28, py - wobble);
-    ctx.lineTo(left + width * .49, py + wobble * .43);
-    ctx.lineTo(left + width * .71, py - wobble * .69);
+  ctx.beginPath();
+  const first = Math.ceil((top - grainStart - 3.3) / 5.4) * 5.4 + 3.3;
+  for (let depth = first; grainStart + depth < bottom; depth += 5.4) {
+    const py = grainStart + depth;
+    const wobble = Math.sin(depth * 2.9) * stem * .10;
+    ctx.moveTo(left + .9, py + wobble * .42);
+    ctx.lineTo(left + stem * .28, py - wobble);
+    ctx.lineTo(left + stem * .49, py + wobble * .43);
+    ctx.lineTo(left + stem * .71, py - wobble * .69);
     ctx.lineTo(right - .9, py + .6);
-    ctx.stroke();
   }
-  ctx.fillStyle = gradient(ctx, 0, top, 0, tip, [[0, '#12180d00'], [.60, '#21191206'], [1, '#322019d9']]);
-  ctx.fillRect(left, top, width, height + 1);
+  ctx.stroke();
+  const charBand = Math.min(height, stem * .71);
+  ctx.fillStyle = gradient(ctx, 0, bottom - charBand, 0, bottom, [[0, '#201c1700'], [.63, '#281e1952'], [1, '#302016bf']]);
+  ctx.fillRect(left, bottom - charBand, stem, charBand + .65);
   ctx.restore();
 }
 
@@ -514,7 +520,7 @@ function paintScorch(ctx, { x, tip, stem }, heat, lit, paperHeight) {
 }
 
 function paintStick(ctx, geometry, stick, burn, seconds, reducedMotion) {
-  const { x, tip, filterTop, base, stem } = geometry;
+  const { x, tip, ashTop, freshTip, filterTop, base, stem, paperLength, crumbling } = geometry;
   const left = x - stem / 2;
   const paperHeight = filterTop - tip;
   const filterHeight = base - filterTop;
@@ -582,7 +588,7 @@ function paintStick(ctx, geometry, stick, burn, seconds, reducedMotion) {
   }
 
   if (burn.lit || burn.progress > 0) {
-    paintAsh(ctx, geometry, retainedHeight(geometry, burn.ash));
+    paintAsh(ctx, { x, top: ashTop, bottom: tip, stem, grainStart: freshTip, grainLength: paperLength, crumbling });
     paintScorch(ctx, geometry, heat, burn.lit, paperHeight);
   } else {
     ctx.fillStyle = tone(stick.ink, .57);
@@ -602,14 +608,18 @@ export function createStage(canvas, { onGesture } = {}) {
   let config = sanitizeConfig(DEFAULT_CONFIG);
   let stick = STICKS[0];
   let burn = { lit: false, burning: false, progress: 0, charging: 0, ash: 0 };
-  let progress = 0, charging = 0, ash = 0, inhale = 0;
+  let progress = 0, charging = 0, ashGap = 0, inhale = 0;
+  let ashTransition = null, pendingAsh = null, crumbling = 0;
   let w = 1, h = 1, scale = 1, frame = 0, last = 0, ambientClock = 0;
   let pointer = null, paused = false, destroyed = false, dirty = true;
+  let mousePoint = null, stickCursor = '';
   let needsDraw = true, paintedParticles = false;
   let smoothFrameTime = 16.7, slowerDevice = false, lastQualityCheck = 0;
   const mediaMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const sprites = new Map();
   const particles = [];
+  const exhales = new Map();
+  const ashEffects = [];
 
   const reduced = () => config.reducedMotion || Boolean(mediaMotion?.matches);
   const quality = () => config.quality === 'low' || reduced() || (config.quality === 'auto' && slowerDevice) ? 'low' : config.quality;
@@ -633,16 +643,20 @@ export function createStage(canvas, { onGesture } = {}) {
       canvas.height = background.height = Math.max(1, Math.round(height * ratio));
       dirty = true;
     }
+    refreshMousePoint(bounds);
   }
 
   function geometry() {
     const stem = clamp(w * .056, 18, 31);
-    const length = Math.min(h * .445, 265);
+    const portraitStage = w < 550 && h > w;
+    const length = Math.min(h * (portraitStage ? .42 : .445), 265);
     const base = h * .756;
     const filterTop = base - length * .28;
     const freshTip = filterTop - length * .72;
-    const tip = freshTip + length * .72 * progress;
-    return { x: w / 2, stem, base, filterTop, freshTip, tip };
+    const paperLength = filterTop - freshTip;
+    const tip = freshTip + paperLength * progress;
+    const ashTop = Math.min(tip, freshTip + paperLength * ashGap);
+    return { x: w / 2, stem, base, filterTop, freshTip, tip, ashTop, paperLength, crumbling };
   }
 
   function smokeSprite(hex) {
@@ -686,40 +700,155 @@ export function createStage(canvas, { onGesture } = {}) {
     }
   }
 
-  function flakes(x, y, id, powerful) {
+  function ignitionFlakes(x, y, id) {
     const palette = ashPalettes[id] || ashPalettes.cinder;
     const count = quality() === 'low' ? 15 : 27;
     for (let i = 0; i < count; i += 1) {
-      const size = Math.random() * 1.95 + .55;
+      const size = .55 + Math.random() * 1.95;
       const lifetime = .65 + Math.random() * 1.2;
       addParticle({ x: x + (Math.random() - .5) * 12, y: y + Math.random() * 5,
-        vx: (Math.random() - .5) * (powerful ? 122 : 85), vy: Math.random() * 37 - 27,
+        vx: (Math.random() - .5) * 122, vy: Math.random() * 37 - 27,
         size, hue: palette[i % palette.length], ttl: lifetime, lifetime,
         flake: id, phase: Math.random() * TAU, spin: (Math.random() - .5) * 8 });
     }
   }
 
-  function emit(type, value = {}) {
+  function ashBurst(effect, age, x, y, stem, depth) {
+    const times = effect.gentle ? reducedAshBurstTimes : ashBurstTimes;
+    const previous = effect.burst;
+    while (effect.burst < times.length && times[effect.burst] <= age) effect.burst++;
+    if (effect.burst === previous || age > 1 || depth < .25) return;
+
+    const mass = clamp(depth / stem, .25, 1.85);
+    const strength = .68 + effect.power * .39;
+    const pulse = .82 + Math.sin(age * Math.PI) * .42;
+    const count = Math.max(2, Math.round((effect.gentle ? 3 : 6) * (.64 + mass * .52) * strength * pulse));
+    const palette = ashPalettes[effect.style] || ashPalettes.cinder;
+    for (let i = 0; i < count; i++) {
+      const porous = i < (effect.gentle ? 1 : 2);
+      const side = i % 2 === 0 ? -1 : 1;
+      const lifetime = effect.gentle ? .38 + Math.random() * .25 : .61 + Math.random() * .51;
+      const size = porous ? Math.min(stem * .16, 1.15 + Math.random() * 1.4 + mass * .39) : .46 + Math.random() * 1.21;
+      addParticle({ flake: effect.style, porous, size, lifetime, ttl: lifetime,
+        x: x + side * stem * (.12 + Math.random() * .42), y: y + (Math.random() - .68) * Math.min(4.2, depth * .24),
+        vx: side * (effect.gentle ? 9 + Math.random() * 15 : 14 + Math.random() * (27 + strength * 18)),
+        vy: (Math.random() - .43) * 26, gravity: effect.gentle ? 108 : 133 + Math.random() * 76,
+        hue: porous ? ashPalettes.cinder[i % ashPalettes.cinder.length] : palette[i % palette.length],
+        phase: Math.random() * TAU, spin: (Math.random() - .5) * (effect.gentle ? 2 : 7) });
+    }
+  }
+
+  function scheduleAsh(effect) {
+    const { x, tip, ashTop, stem, paperLength } = geometry();
+    const depth = effect.amount === null ? stem * (.61 + effect.power * .76) : effect.amount * paperLength;
+    if (ashEffects.length === 8) ashEffects.shift();
+    ashEffects.push({ ...effect, depth, x: unit(effect.x, x / w),
+      y: unit(effect.y, Math.min(ashTop, tip - Math.min(depth, stem * .54)) / h), burst: 0 });
+  }
+
+  function updateAsh(now) {
+    if (pendingAsh && now - pendingAsh.started > 100) {
+      scheduleAsh(pendingAsh);
+      pendingAsh = null;
+    }
+    if (ashTransition) {
+      const effect = ashTransition;
+      const elapsed = (now - effect.started) / effect.duration;
+      const age = clamp(elapsed, 0, 1);
+      const time = clamp((age - .045) / .955, 0, 1);
+      const eased = time * (.24 + .76 * time * (3 - 2 * time));
+      ashGap = effect.from + (effect.to - effect.from) * eased;
+      crumbling = Math.sin(age * Math.PI);
+      const { x, ashTop, stem, paperLength } = geometry();
+      ashBurst(effect, elapsed, unit(effect.x, x / w) * w, unit(effect.y, ashTop / h) * h, stem, (effect.to - effect.from) * paperLength);
+      if (age === 1) {
+        ashTransition = null;
+        crumbling = 0;
+      }
+    }
+    const stem = ashEffects.length ? geometry().stem : 0;
+    for (let i = ashEffects.length - 1; i >= 0; i--) {
+      const effect = ashEffects[i];
+      const age = (now - effect.started) / effect.duration;
+      if (age > 1) ashEffects.splice(i, 1);
+      else ashBurst(effect, age, effect.x * w, effect.y * h, stem, effect.depth);
+    }
+  }
+
+  function emitCloud(x, y, count, cloud, stroke = false, intensity = 1) {
+    const { power, hex, direction, dispersion, accent } = cloud;
+    const startSize = stroke ? 3.2 + power * 2 : 4.8 + power * 4;
+    const lifetimeScale = Math.sqrt(dispersion);
+    for (let i = 0; i < count; i += 1) {
+      const velocityX = direction * (22 + power * 26) + (Math.random() - .5) * (stroke ? 19 : 40);
+      const velocityY = (stroke ? -11 : -28) - Math.random() * (19 + power * 21);
+      smoke(x + (Math.random() - .5) * startSize * 3, y + (Math.random() - .5) * startSize * 2,
+        velocityX, velocityY, startSize * (.66 + Math.random() * .76),
+        (2.1 + Math.random() * 2.2) / lifetimeScale, accent && i % 4 === 0 ? accent : hex,
+        (stroke ? .48 : .26) * intensity, (stroke ? 4.8 : 9.6) * dispersion);
+    }
+  }
+
+  function stopExhale(channel = 'local') {
+    exhales.delete(channel);
+  }
+
+  function updateExhales(now) {
+    if (!exhales.size) return;
+    const low = quality() === 'low';
+    for (const [channel, exhale] of exhales) {
+      if (now >= exhale.endAt) {
+        stopExhale(channel);
+        continue;
+      }
+      if (now < exhale.nextAt) continue;
+      // Resume from the current time after stalled frames, without catching up missed particles.
+      exhale.nextAt = now + (low ? 125 : 95);
+      const { x, tip } = geometry();
+      const strength = .42 + .58 * clamp((exhale.endAt - now) / 520, 0, 1);
+      const count = Math.max(1, Math.round((low ? 4 : 6) * exhale.amount * exhale.power * strength));
+      emitCloud(unit(exhale.x, x / w) * w, unit(exhale.y, tip / h) * h - 2, count, exhale, false, .72 + strength * .28);
+    }
+  }
+
+  function emit(type, value = {}, { channel = 'local' } = {}) {
     const data = value && typeof value === 'object' ? value : {};
     const current = geometry();
     const { x: center, tip, stem } = current;
-    const ashStart = (tip - retainedHeight(current, ash) * .52) / h;
-    const defaultY = type === 'ring' ? Math.max(.21, (tip - stem * 2.5) / h) : type === 'ash' ? ashStart : tip / h;
+    const defaultY = type === 'ring' ? Math.max(.21, (tip - stem * 2.5) / h) : tip / h;
     const x = unit(data.x, center / w) * w;
     const y = unit(data.y, defaultY) * h;
     const power = clamp(finite(data.power, .63), .1, 1.4);
     const hex = color(data.color, config.color);
     const spread = config.direction * Math.PI / 180;
     const direction = Math.sin(spread);
+    const source = channel === 'replay' || channel === 'remote' ? channel : 'local';
     if (type === 'clear') {
+      exhales.clear();
+      if (ashTransition) ashGap = ashTransition.to;
+      ashTransition = null;
+      pendingAsh = null;
+      ashEffects.length = 0;
+      crumbling = 0;
       particles.length = 0;
       needsDraw = true;
       return;
     }
-    if (type === 'ignite' || type === 'ash') {
+    if (type === 'ignite') {
       const lighten = config.lighter === 'arc' ? 'rain' : config.lighter === 'match' ? 'comet' : 'sparks';
-      const ash = ASH_STYLES.some(({ id }) => id === data.ash) ? data.ash : config.ash;
-      flakes(x, y, type === 'ignite' ? lighten : ash, type === 'ignite');
+      ignitionFlakes(x, y, lighten);
+      return;
+    }
+    if (type === 'ash') {
+      const style = ASH_STYLES.some(({ id }) => id === data.ash) ? data.ash : config.ash;
+      const amount = finite(data.amount, null);
+      if (amount !== null && amount <= 0) return;
+      const gentle = reduced();
+      const effect = { style, power, gentle, source, amount: amount === null ? null : clamp(amount, 0, 1),
+        x: finite(data.x, null), y: finite(data.y, null), burst: 0, started: performance.now(),
+        duration: gentle ? 420 : data.automatic ? 780 : 720 };
+      if (source === 'local' && burn.ash > 0) pendingAsh = effect;
+      else scheduleAsh(effect);
       return;
     }
     if (type === 'drag') {
@@ -751,17 +880,17 @@ export function createStage(canvas, { onGesture } = {}) {
       return;
     }
     if (!['puff', 'draw', 'extinguish'].includes(type)) return;
+    const cloud = { power, hex, direction, dispersion: config.dispersion, accent: config.layer ? config.accent : null };
+    if (type === 'extinguish' || type === 'puff') stopExhale(source);
+    const duration = type === 'puff' ? clamp(finite(data.exhaleDuration, 0), 0, 4) : 0;
+    if (duration > 0) {
+      const now = performance.now();
+      exhales.set(source, { ...cloud, x: finite(data.x, null), y: finite(data.y, null), amount: config.amount,
+        nextAt: now + 95, endAt: now + duration * 1000 });
+    }
     const stroke = type === 'draw';
     const count = stroke ? (quality() === 'low' ? 2 : 4) : Math.round((quality() === 'low' ? 14 : 23) * config.amount * power);
-    for (let i = 0; i < count; i += 1) {
-      const startSize = stroke ? 3.2 + power * 2 : 4.8 + power * 4;
-      const velocityX = direction * (22 + power * 26) + (Math.random() - .5) * (stroke ? 19 : 40);
-      const velocityY = (stroke ? -11 : -28) - Math.random() * (19 + power * 21);
-      smoke(x + (Math.random() - .5) * startSize * 3, y + (Math.random() - .5) * startSize * 2,
-        velocityX, velocityY, startSize * (.66 + Math.random() * .76),
-        (2.1 + Math.random() * 2.2) / Math.sqrt(config.dispersion), hueFor(i, hex), stroke ? .48 : .26,
-        (stroke ? 4.8 : 9.6) * config.dispersion);
-    }
+    emitCloud(x, y, count, cloud, stroke);
   }
 
   function updateSmoke(seconds, dt) {
@@ -773,7 +902,7 @@ export function createStage(canvas, { onGesture } = {}) {
         continue;
       }
       if (p.flake) {
-        p.vy += (p.flake === 'pollen' ? 18 : 63) * dt;
+        p.vy += (p.gravity ?? (p.flake === 'pollen' ? 18 : 63)) * dt;
         p.vx *= Math.max(.70, 1 - .75 * dt);
         p.x += p.vx * dt;
         p.y += p.vy * dt;
@@ -792,7 +921,25 @@ export function createStage(canvas, { onGesture } = {}) {
   function drawFlake(p, alpha) {
     ctx.fillStyle = p.hue;
     ctx.globalAlpha = alpha * .9;
-    if (p.flake === 'sparks' || p.flake === 'comet' || p.flake === 'rain') {
+    if (p.porous) {
+      const s = p.size;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.phase);
+      ctx.beginPath();
+      ctx.moveTo(-s * .9, -s * .12);
+      ctx.lineTo(-s * .48, -s * .69);
+      ctx.lineTo(s * .31, -s * .71);
+      ctx.lineTo(s * .8, -s * .26);
+      ctx.lineTo(s * .63, s * .41);
+      ctx.lineTo(-s * .18, s * .67);
+      ctx.lineTo(-s * .74, s * .36);
+      ctx.closePath();
+      ctx.moveTo(s * .32, s * .05);
+      ctx.arc(s * .13, s * .05, s * .19, 0, TAU);
+      ctx.fill('evenodd');
+      ctx.restore();
+    } else if (p.flake === 'sparks' || p.flake === 'comet' || p.flake === 'rain') {
       line(ctx, [p.x, p.y], [p.x - p.vx * .039, p.y - p.vy * .04], p.hue, p.size * .58);
     } else if (['pixels', 'confetti', 'crystal'].includes(p.flake)) {
       ctx.save();
@@ -809,15 +956,21 @@ export function createStage(canvas, { onGesture } = {}) {
 
   function drawSmoke() {
     for (const p of particles) {
+      if (p.flake) continue;
       const fraction = p.ttl / p.lifetime;
       const alpha = Math.min(1, fraction / .20) * Math.min(1, (1 - fraction) / .08);
-      if (p.flake) {
-        drawFlake(p, alpha);
-        continue;
-      }
       ctx.globalAlpha = alpha * p.opacity * (.34 + fraction * .66);
       const sprite = smokeSprite(p.hue);
       ctx.drawImage(sprite, p.x - p.size, p.y - p.size, p.size * 2, p.size * 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawAshDebris() {
+    for (const p of particles) {
+      if (!p.flake) continue;
+      const fraction = p.ttl / p.lifetime;
+      drawFlake(p, Math.min(1, fraction / .20) * Math.min(1, (1 - fraction) / .08));
     }
     ctx.globalAlpha = 1;
   }
@@ -839,8 +992,9 @@ export function createStage(canvas, { onGesture } = {}) {
         glow(ctx, x, y, 4.5, hex, .32 + Math.sin(i + seconds * 1.3) * .13);
       }
     }
-    paintStick(ctx, current, stick, { ...burn, progress, charging, ash, inhale }, seconds, reduced());
     drawSmoke();
+    paintStick(ctx, current, stick, { ...burn, progress, charging, inhale }, seconds, reduced());
+    drawAshDebris();
     needsDraw = false;
     paintedParticles = particles.length > 0;
   }
@@ -861,21 +1015,22 @@ export function createStage(canvas, { onGesture } = {}) {
         fit();
       }
     }
-    const changing = Math.abs(burn.progress - progress) > .0003 || Math.abs(burn.charging - charging) > .003 ||
-      Math.abs(burn.ash - ash) > .003 || Math.abs(Number(burn.burning) - inhale) > .003;
+    const changing = ashTransition || Math.abs(burn.progress - progress) > .0003 || Math.abs(burn.charging - charging) > .003 ||
+      Math.abs(Number(burn.burning) - inhale) > .003;
     progress += (burn.progress - progress) * (1 - Math.exp(-dt * 13.5));
     charging += (burn.charging - charging) * (1 - Math.exp(-dt * 19));
-    ash += (burn.ash - ash) * (1 - Math.exp(-dt * (burn.ash < ash ? 23 : 11)));
     inhale += (Number(burn.burning) - inhale) * (1 - Math.exp(-dt * (burn.burning ? 18 : 8)));
     if (Math.abs(burn.progress - progress) < .0003) progress = burn.progress;
-    if (Math.abs(burn.ash - ash) < .001) ash = burn.ash;
     ambientClock += dt;
     if (burn.lit && progress < .993 && now % 430 < Math.min(elapsed, 42) && !reduced()) {
       const { x, tip } = geometry();
       smoke(x, tip - 2, -5 + Math.random() * 10, -18 - inhale * charging * 9,
         3.8 + inhale * charging * 2.5, 2.45, config.color, .25 + inhale * charging * .13, 7.3);
     }
+    updateExhales(now);
+    updateAsh(now);
     updateSmoke(ambientClock, dt);
+    if (mousePoint && (changing || needsDraw)) syncStickCursor();
     if (dirty || needsDraw || burn.lit || changing || particles.length || paintedParticles) draw(ambientClock);
   }
 
@@ -903,8 +1058,28 @@ export function createStage(canvas, { onGesture } = {}) {
     const freshStick = targetProgress === 0 && burn.progress > 0;
     if (freshStick) {
       progress = 0;
-      ash = 0;
       inhale = 0;
+      for (let i = ashEffects.length - 1; i >= 0; i--) {
+        if (ashEffects[i].source === 'local') ashEffects.splice(i, 1);
+      }
+      needsDraw = true;
+    }
+    const targetAsh = Math.min(targetProgress, unit(value.ash, freshStick ? 0 : burn.ash));
+    const nextGap = targetProgress - targetAsh;
+    const previousGap = burn.progress - burn.ash;
+    // Paper and ash grow together. Only a change in the lost ash moves the crown.
+    if (freshStick || nextGap < previousGap - .000001 || (burn.progress === 0 && !pendingAsh)) {
+      if (Math.abs(ashGap - nextGap) > .000001) needsDraw = true;
+      ashGap = nextGap;
+      ashTransition = null;
+      pendingAsh = null;
+      crumbling = 0;
+    } else if (nextGap > previousGap + .000001) {
+      const effect = pendingAsh ?? ashTransition;
+      const gentle = effect?.gentle ?? reduced();
+      ashTransition = { ...effect, gentle, style: effect?.style ?? config.ash, power: effect?.power ?? .43,
+        from: ashGap, to: nextGap, started: performance.now(), duration: effect?.duration ?? (gentle ? 420 : 720), burst: 0 };
+      pendingAsh = null;
       needsDraw = true;
     }
     burn = {
@@ -912,17 +1087,55 @@ export function createStage(canvas, { onGesture } = {}) {
       burning: typeof value.burning === 'boolean' ? value.burning : burn.burning,
       progress: targetProgress,
       charging: unit(value.charging, burn.charging),
-      ash: unit(value.ash, freshStick ? 0 : burn.ash),
+      ash: targetAsh,
     };
   }
 
+  function pointerPoint({ clientX, clientY }, box = canvas.getBoundingClientRect()) {
+    const x = (clientX - box.left) / Math.max(1, box.width);
+    const y = (clientY - box.top) / Math.max(1, box.height);
+    return { x: clamp(x, 0, 1), y: clamp(y, 0, 1), inside: x >= 0 && x <= 1 && y >= 0 && y <= 1, clientX, clientY };
+  }
+
+  function touchesStick(point) {
+    if (!point?.inside) return false;
+    const { x, ashTop, base } = geometry();
+    return Math.abs(point.x * w - x) <= 28 && point.y * h >= ashTop - 7 && point.y * h <= base + 7;
+  }
+
+  function syncStickCursor() {
+    let next = '';
+    if (touchesStick(mousePoint)) {
+      if (!pointer) next = 'is-over-stick';
+      else if (pointer.startedOnStick) next = 'is-holding-stick';
+    }
+    if (next === stickCursor) return;
+    if (stickCursor) canvas.classList.remove(stickCursor);
+    if (next) canvas.classList.add(next);
+    stickCursor = next;
+  }
+
+  function refreshMousePoint(box) {
+    if (!mousePoint) return;
+    mousePoint = pointerPoint(mousePoint, box);
+    syncStickCursor();
+  }
+
+  function clearMousePoint() {
+    mousePoint = null;
+    syncStickCursor();
+  }
+
   function gesture(type, event) {
-    const box = canvas.getBoundingClientRect();
-    const x = clamp((event.clientX - box.left) / Math.max(1, box.width), 0, 1);
-    const y = clamp((event.clientY - box.top) / Math.max(1, box.height), 0, 1);
-    const move = { type, x, y, dx: x - (pointer?.x ?? x), dy: y - (pointer?.y ?? y), timestamp: event.timeStamp };
-    if (type === 'down' || type === 'move') pointer = { id: event.pointerId, x, y };
-    else pointer = null;
+    const point = pointerPoint(event);
+    const { x, y } = point;
+    const onStick = touchesStick(point);
+    const move = { type, x, y, dx: x - (pointer?.x ?? x), dy: y - (pointer?.y ?? y), onStick, timestamp: event.timeStamp };
+    if (type === 'down' || type === 'move') {
+      pointer = { ...point, id: event.pointerId, startedOnStick: type === 'down' ? onStick : pointer.startedOnStick };
+    } else pointer = null;
+    mousePoint = event.pointerType === 'mouse' && type !== 'cancel' ? point : null;
+    syncStickCursor();
     onGesture?.(move);
   }
 
@@ -935,6 +1148,14 @@ export function createStage(canvas, { onGesture } = {}) {
 
   function pointerMove(event) {
     if (pointer?.id === event.pointerId) gesture('move', event);
+    else hoverPointer(event);
+  }
+
+  function hoverPointer(event) {
+    if (!pointer && event.pointerType === 'mouse') {
+      mousePoint = pointerPoint(event);
+      syncStickCursor();
+    }
   }
 
   function pointerUp(event) {
@@ -946,8 +1167,12 @@ export function createStage(canvas, { onGesture } = {}) {
   }
 
   function cancelPointer() {
-    if (pointer) onGesture?.({ type: 'cancel', x: pointer.x, y: pointer.y, dx: 0, dy: 0, timestamp: performance.now() });
+    const active = pointer;
     pointer = null;
+    clearMousePoint();
+    if (!active) return;
+    if (canvas.hasPointerCapture?.(active.id)) canvas.releasePointerCapture(active.id);
+    onGesture?.({ type: 'cancel', x: active.x, y: active.y, dx: 0, dy: 0, onStick: touchesStick(active), timestamp: performance.now() });
   }
 
   function visibility() {
@@ -970,13 +1195,17 @@ export function createStage(canvas, { onGesture } = {}) {
     }, 'image/png'));
   }
 
-  const inputs = { pointerdown: pointerDown, pointermove: pointerMove, pointerup: pointerUp, pointercancel: pointerCancel, lostpointercapture: pointerCancel };
+  const inputs = { pointerdown: pointerDown, pointermove: pointerMove, pointerenter: hoverPointer,
+    pointerleave: clearMousePoint, pointerup: pointerUp, pointercancel: pointerCancel, lostpointercapture: pointerCancel };
   for (const [event, callback] of Object.entries(inputs)) canvas.addEventListener(event, callback);
   const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
   observer?.observe(canvas);
   if (!observer) globalThis.addEventListener('resize', fit);
   mediaMotion?.addEventListener?.('change', fit);
   document.addEventListener('visibilitychange', visibility);
+  globalThis.addEventListener('blur', cancelPointer);
+  const scroll = () => refreshMousePoint();
+  globalThis.addEventListener('scroll', scroll, { capture: true, passive: true });
   fit();
   draw(0);
   visibility();
@@ -989,10 +1218,16 @@ export function createStage(canvas, { onGesture } = {}) {
     if (!observer) globalThis.removeEventListener('resize', fit);
     mediaMotion?.removeEventListener?.('change', fit);
     document.removeEventListener('visibilitychange', visibility);
+    globalThis.removeEventListener('blur', cancelPointer);
+    globalThis.removeEventListener('scroll', scroll, true);
     for (const [event, callback] of Object.entries(inputs)) canvas.removeEventListener(event, callback);
+    exhales.clear();
+    ashTransition = null;
+    pendingAsh = null;
+    ashEffects.length = 0;
     particles.length = 0;
     sprites.clear();
   }
 
-  return { setConfig, setStick, setBurn, emit, exportPng, destroy };
+  return { setConfig, setStick, setBurn, emit, stopExhale, exportPng, destroy };
 }

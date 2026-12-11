@@ -24,6 +24,7 @@ export function createAudio() {
   let config = DEFAULT_CONFIG;
   let context, ambientGain, effectsGain, ambientFilter, oscillator, modulation, noise;
   let destroyed = false;
+  const exhales = new Map();
 
   function configure() {
     if (!context || !ambientGain) return;
@@ -107,18 +108,37 @@ export function createAudio() {
     gain.gain.exponentialRampToValueAtTime(level, start + Math.min(.030, duration * .45));
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
     source.buffer = noise;
+    const offset = Math.random() * 1.2;
+    source.loop = offset + duration > noise.duration;
     source.connect(filter).connect(gain).connect(effectsGain);
-    source.start(start, Math.random() * 1.2, duration);
+    source.start(start, offset, duration);
+    return source;
   }
 
-  function play(type) {
+  function stopExhale(channel = 'local') {
+    const source = exhales.get(channel);
+    if (!source) return;
+    exhales.delete(channel);
+    source.stop();
+  }
+
+  function play(type, data = {}, channel = 'local') {
     if (context?.state !== 'running' || config.effects === 0 || destroyed) return;
     switch (type) {
       case 'ignite':
         breath(config.lighter === 'arc' ? 3300 : 1550, .15, .23);
         tone(config.lighter === 'arc' ? 490 : 202, 83, .11, .12, 'triangle');
         break;
-      case 'puff': breath(610, .44, .11); break;
+      case 'puff': {
+        stopExhale(channel);
+        const duration = Number.isFinite(data.exhaleDuration) && data.exhaleDuration > 0 ? Math.min(4, data.exhaleDuration) : .44;
+        const source = breath(610, duration, .11);
+        exhales.set(channel, source);
+        source.addEventListener('ended', () => {
+          if (exhales.get(channel) === source) exhales.delete(channel);
+        }, { once: true });
+        break;
+      }
       case 'ring':
         tone(280, 460, .23, .09, 'sine');
         tone(554, 655, .16, .045, 'sine', .045);
@@ -134,11 +154,12 @@ export function createAudio() {
 
   function destroy() {
     destroyed = true;
+    exhales.clear();
     globalThis.document?.removeEventListener('visibilitychange', visibility);
     if (context?.state !== 'closed') context?.close().catch(() => {});
   }
 
-  return { resume, setConfig, play, destroy };
+  return { resume, setConfig, play, stopExhale, destroy };
 }
 
 export function createBreathMonitor({ onBreath, onLevel, onError } = {}) {

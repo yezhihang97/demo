@@ -2,7 +2,7 @@ import { sanitizeConfig } from './catalog.mjs';
 
 const workStorageKey = 'smoke-workshop-works-v1';
 const actionTypes = new Set(['ignite', 'puff', 'ring', 'ash', 'draw', 'drag', 'snuff', 'burn', 'new-stick']);
-const points = ['x', 'y', 'fromX', 'fromY', 'pressure', 'power', 'strength', 'intensity', 'duration', 'direction', 'amount', 'dx', 'dy', 'progress'];
+const points = ['x', 'y', 'fromX', 'fromY', 'pressure', 'power', 'strength', 'intensity', 'duration', 'exhaleDuration', 'direction', 'amount', 'dx', 'dy', 'progress'];
 const labels = ['shape', 'formation', 'ash', 'style', 'lighter', 'color', 'accent', 'stick'];
 const beijingDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -21,6 +21,7 @@ export function cleanClip(clip) {
       if (typeof source[key] === 'string' && /^[#\w-]{1,32}$/u.test(source[key])) data[key] = source[key];
     }
     if (source.layer === true) data.layer = true;
+    if (event.type === 'ash' && source.automatic === true) data.automatic = true;
     if (typeof source.lit === 'boolean') data.lit = source.lit;
     if (typeof source.charging === 'boolean') data.charging = source.charging;
     return [{ at: Math.round(event.at), type: event.type, data }];
@@ -109,7 +110,7 @@ export function removeLocalWork(id, userId) {
 
 export const CHALLENGES = Object.freeze({
   rhythm: { title: '节奏蓄雾', description: '照提示按住相应时间，松手时越准确分数越高。', duration: 40_000, goal: 5 },
-  rings: { title: '烟圈穿环', description: '按住画布上的标记吸气，松手后点「吐烟圈」。连续命中可以加分。', duration: 45_000, goal: 6 },
+  rings: { title: '烟圈穿环', description: '点画布上的标记瞄准，按住烟支吸气后再吐圈。连续命中可以加分。', duration: 45_000, goal: 6 },
   trace: { title: '雾气描图', description: '点火后沿着画布上的标记滑动，依次画过九个点。', duration: 45_000, goal: 9 }
 });
 
