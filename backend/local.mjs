@@ -39,7 +39,19 @@ export function openDatabase(filename = process.env.DATABASE_PATH || resolve(dat
   }
   return {
     first: (sql, ...params) => sqlite.prepare(sql).get(...params),
+    all: (sql, ...params) => sqlite.prepare(sql).all(...params),
     run: (sql, ...params) => sqlite.prepare(sql).run(...params),
+    transaction(operation) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const result = operation();
+        sqlite.exec('COMMIT');
+        return result;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
     close: () => sqlite.close()
   };
 }

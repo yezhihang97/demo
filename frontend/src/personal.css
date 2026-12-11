@@ -238,6 +238,48 @@ a:focus-visible {
   right: 23%;
 }
 
+.smoke-preview-sheet {
+  --tilt: -6deg;
+  right: 9%;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 25% 45%, #31675c, transparent 66%), linear-gradient(145deg, #0e3431, #162620 60%, #38333d);
+  outline-color: #a7cabc;
+}
+
+.smoke-preview-sheet::before {
+  content: '';
+  position: absolute;
+  inset: 50% 0 0;
+  background: repeating-linear-gradient(175deg, transparent 0 8px, #a2c9ac69 9px, transparent 11px 18px);
+  opacity: .65;
+}
+
+.smoke-preview-moon {
+  position: absolute;
+  top: 14%;
+  right: 21%;
+  width: clamp(21px, 4vw, 43px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #ead9ab;
+  box-shadow: 0 0 32px #d0e5b78c;
+}
+
+.smoke-preview-ember {
+  position: absolute;
+  display: block;
+  top: 31%;
+  left: 43%;
+  width: 8%;
+  height: 70%;
+  border-radius: 8px;
+  background: linear-gradient(#ffb07b 2%, #f3ecd6 5% 70%, #80a295 70% 76%, #bd9572 76%);
+  box-shadow: 0 0 20px #ffba804d;
+  transform: rotate(14deg);
+}
+
+.smoke-folder .folder-tab { color: #b8dbc5; }
+
 .folder-front {
   position: relative;
   display: flex;

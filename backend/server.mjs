@@ -4,6 +4,7 @@ import { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { loadBooks, openDatabase } from './local.mjs';
 import { handleApi } from './api.mjs';
+import { handleSmokeApi } from './smoke.mjs';
 
 export async function startBackend() {
   const books = await loadBooks();
@@ -24,7 +25,10 @@ export async function startBackend() {
       const forwarded = req.headers['x-real-ip'];
       const localProxy = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(remote);
       const clientIp = localProxy && typeof forwarded === 'string' && isIP(forwarded) ? forwarded : remote;
-      const response = await handleApi(new Request(url, init), { db, books, merchantKey: process.env.MERCHANT_KEY, clientIp });
+      const request = new Request(url, init);
+      const response = url.pathname.startsWith('/api/smoke/')
+        ? await handleSmokeApi(request, { db, clientIp })
+        : await handleApi(request, { db, books, merchantKey: process.env.MERCHANT_KEY, clientIp });
       res.writeHead(response.status, Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     } catch {

@@ -13,7 +13,7 @@ export function json(data, status = 200, headers = {}) {
   });
 }
 
-export async function readJson(request) {
+export async function readJson(request, maximumSize = 8192) {
   if (request.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
     throw new HttpError(415, '请使用 JSON 格式提交。');
   }
@@ -25,7 +25,7 @@ export async function readJson(request) {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.length;
-      if (size > 8192) {
+      if (size > maximumSize) {
         await reader.cancel();
         throw new HttpError(413, '提交内容过长。');
       }

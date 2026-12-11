@@ -30,7 +30,7 @@ export default defineConfig({
   plugins: [vue(), quizDevelopmentPages],
   build: {
     rollupOptions: {
-      input: ['index.html', 'test/index.html'].map(path => fileURLToPath(new URL(path, import.meta.url)))
+      input: ['index.html', 'test/index.html', 'smoke/index.html'].map(path => fileURLToPath(new URL(path, import.meta.url)))
     }
   },
   server: {
