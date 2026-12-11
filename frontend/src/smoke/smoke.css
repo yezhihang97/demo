@@ -150,6 +150,8 @@ input[type='color'] { width: 100%; min-height: 29px; padding: 3px; border: 1px s
   }
   .smoke-stage-active #smoke-app, .smoke-app.stage-open { inline-size: 100%; }
   .stage-open .smoke-header, .stage-open .smoke-footer { flex: none; }
+  /* Keep rapid taps and pinches on the game surface from zooming the WebView. */
+  .stage-open .smoke-header, .stage-open .workbench-stage { touch-action: none; }
   :root.smoke-stage-active body > .site-registration {
     flex: none;
     min-inline-size: 0;
