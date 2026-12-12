@@ -16,6 +16,12 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
+/* Allow scrolling in the picker and dialogs without double-tap or pinch zoom. */
+:root, body, button, a, label, .smoke-dialog, .ws-sheet {
+  touch-action: manipulation;
+  touch-action: pan-x pan-y;
+}
+.action-dock, .dock-button { touch-action: none; }
 body { margin: 0; background: radial-gradient(ellipse at 50% -25%, #1d302a, var(--night) 62%); color: var(--text); }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; color: inherit; }

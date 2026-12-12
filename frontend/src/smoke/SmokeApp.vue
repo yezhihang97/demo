@@ -502,6 +502,17 @@ function cancelHold() {
   cancelInhale();
 }
 
+// The canvas uses pointer events. Cancel native tap zoom on the workbench,
+// preserving exactly one click when a finger is released on its button.
+function onStageTouchEnd(event) {
+  if (!event.cancelable || event.defaultPrevented) return;
+  event.preventDefault();
+  const button = event.target.closest('button');
+  if (!button || button.disabled || event.touches.length || event.changedTouches.length !== 1) return;
+  const { clientX, clientY } = event.changedTouches[0];
+  if (button.contains(document.elementFromPoint(clientX, clientY))) button.click();
+}
+
 function onGesture(event, source = 'canvas') {
   const { type, x, y, onStick } = event;
   if (type === 'down') {
@@ -808,7 +819,7 @@ onBeforeUnmount(() => {
     <main>
       <StickPicker v-if="pickingStick" :sticks="STICKS" :initial-id="config.stick" :busy="loading" @select="selectStick" />
 
-      <section v-show="!pickingStick" class="workbench-stage" aria-label="烟雾工作台">
+      <section v-show="!pickingStick" class="workbench-stage" aria-label="烟雾工作台" @touchend="onStageTouchEnd">
         <div class="stage-frame" :class="{illuminated: lit}">
           <canvas ref="canvas" class="smoke-canvas" role="button" aria-label="烟支" aria-describedby="stage-hint" tabindex="0" @contextmenu.prevent></canvas>
           <div class="stage-overlay">
