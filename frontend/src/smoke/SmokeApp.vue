@@ -505,7 +505,7 @@ function cancelHold() {
 // The canvas uses pointer events. Cancel native tap zoom on the workbench,
 // preserving exactly one click when a finger is released on its button.
 function onStageTouchEnd(event) {
-  if (!event.cancelable || event.defaultPrevented) return;
+  if (!event.cancelable || event.defaultPrevented || event.target.closest('.stage-text')) return;
   event.preventDefault();
   const button = event.target.closest('button');
   if (!button || button.disabled || event.touches.length || event.changedTouches.length !== 1) return;
@@ -823,7 +823,7 @@ onBeforeUnmount(() => {
         <div class="stage-frame" :class="{illuminated: lit}">
           <canvas ref="canvas" class="smoke-canvas" role="button" aria-label="烟支" aria-describedby="stage-hint" tabindex="0" @contextmenu.prevent></canvas>
           <div class="stage-overlay">
-            <div class="stage-identity"><span>{{ currentStick.series }}</span><h1>{{ currentStick.name }}</h1></div>
+            <div class="stage-identity stage-text"><span>{{ currentStick.series }}</span><h1>{{ currentStick.name }}</h1></div>
             <div class="stage-stats" :class="{flash}">
               <span>今日<strong>{{ user?.today || 0 }}</strong></span><span>累计<strong>{{ user?.total || 0 }}</strong></span><b v-if="flash" class="count-pop">+1</b>
             </div>
@@ -834,8 +834,8 @@ onBeforeUnmount(() => {
           </div>
           <span v-if="challenge && !challenge.done && challenge.targets?.[challenge.progress] && ['rings','trace'].includes(challenge.mode)" class="challenge-target" aria-hidden="true" :style="{left: challenge.targets[challenge.progress].x * 100 + '%', top: challenge.targets[challenge.progress].y * 100 + '%'}"></span>
           <p id="stage-hint" class="stage-hint" :class="{'exhale-hint': canRing}">{{ stageHint }}</p>
-          <div class="stage-footer" aria-hidden="true">
-            <span>{{ currentScene.name }}</span><span v-if="recording">● 录制中</span><span v-else-if="lit || spent">{{ draws }} 口 · 烟纸 {{ progressPercent }}%</span>
+          <div class="stage-footer">
+            <span class="stage-text">{{ currentScene.name }}</span><span v-if="recording" aria-hidden="true">● 录制中</span><span v-else-if="lit || spent" aria-hidden="true">{{ draws }} 口 · 烟纸 {{ progressPercent }}%</span>
           </div>
         </div>
 

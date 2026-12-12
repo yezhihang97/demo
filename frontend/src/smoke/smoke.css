@@ -27,6 +27,20 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; color: inherit; }
 button:disabled { opacity: .5; cursor: default; }
 a { color: inherit; }
+:where(.smoke-header, .workbench-stage, .smoke-footer, .site-registration,
+       .smoke-toast, button, .picker-option, .settings-form label) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* These text areas sit over the canvas and use native text selection. */
+.stage-text {
+  pointer-events: auto;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
 :focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
 ::selection { background: #bdddc6; color: #14211b; }
 .smoke-app { max-width: 1200px; margin-inline: auto; padding: 0 clamp(16px, 4vw, 52px); }
