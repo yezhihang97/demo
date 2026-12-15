@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, useId } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 
 const props = defineProps({
   sticks: { type: Array, required: true },
@@ -15,6 +15,10 @@ const series = computed(() => [...new Set(props.sticks.map(stick => stick.series
 const visibleSticks = computed(() => activeSeries.value ? props.sticks.filter(stick => stick.series === activeSeries.value) : props.sticks);
 const selected = computed(() => props.sticks.find(stick => stick.id === chosenId.value)
   ?? props.sticks.find(stick => stick.id === props.initialId) ?? props.sticks[0]);
+const packOpen = ref(false);
+const missingArt = ref(new Set());
+const previewArt = computed(() => !missingArt.value.has(selected.value?.id) && selected.value?.art);
+watch(() => selected.value?.id, () => { packOpen.value = false; });
 
 function palette(stick) {
   return {
@@ -34,12 +38,23 @@ function confirmSelection() {
   <section class="stick-picker" :aria-labelledby="`${unitId}-title`">
     <header class="picker-heading">
       <h1 :id="`${unitId}-title`">选一款烟支</h1>
-      <p>{{ sticks.length }} 款原创外观，均可直接使用。</p>
+      <p>{{ sticks.length }} 款外观，均可直接使用。</p>
     </header>
 
     <div class="picker-layout">
       <aside v-if="selected" class="picker-preview" aria-label="所选款式">
-        <div class="picker-art" aria-hidden="true" :style="palette(selected)" :data-pattern="selected.pattern">
+        <div v-if="previewArt" class="picker-art pack-preview">
+          <span class="picker-art-orbit" aria-hidden="true"></span>
+          <button type="button" :class="{ opened: packOpen }" @click="packOpen = !packOpen">
+            <span class="pack-images" aria-hidden="true" @error.capture="missingArt.add(selected.id)">
+              <img class="pack-closed" :src="previewArt.closed" alt="" draggable="false" />
+              <img class="pack-open" :src="previewArt.open" alt="" draggable="false" />
+              <img class="pack-stick" :src="previewArt.stick" alt="" draggable="false" />
+            </span>
+            <span class="pack-toggle">{{ packOpen ? '合上烟盒' : '开盒预览' }}</span>
+          </button>
+        </div>
+        <div v-else class="picker-art" aria-hidden="true" :style="palette(selected)" :data-pattern="selected.pattern">
           <span class="picker-art-orbit"></span>
           <span class="picker-art-floor"></span>
           <div class="picker-render">
@@ -82,7 +97,10 @@ function confirmSelection() {
               @change="chosenId = stick.id"
             />
             <span class="picker-option-content" :style="palette(stick)" :data-pattern="stick.pattern">
-              <span class="picker-swatch" aria-hidden="true"><i></i></span>
+              <span class="picker-swatch" aria-hidden="true">
+                <img v-if="stick.art && !missingArt.has(stick.id)" :src="stick.art.closed" alt="" draggable="false" @error="missingArt.add(stick.id)" />
+                <i v-else></i>
+              </span>
               <span class="picker-option-copy"><strong>{{ stick.name }}</strong><small>{{ stick.series }}</small></span>
               <span class="picker-option-check" aria-hidden="true"></span>
             </span>
@@ -127,7 +145,9 @@ function confirmSelection() {
   position: relative;
   display: grid;
   place-items: center;
-  min-height: 234px;
+  width: 100%;
+  min-width: 0;
+  min-height: clamp(240px, 36vh, 328px);
   aspect-ratio: 1.52;
   overflow: hidden;
   border-radius: 16px 16px 0 0;
@@ -148,6 +168,45 @@ function confirmSelection() {
 .picker-art-orbit::before { inset: 9%; border: 1px dashed #b5d7ba32; }
 .picker-art-orbit::after { inset: -8%; border: 1px solid #b5d7ba20; }
 .picker-art-floor { position: absolute; width: 54%; height: 10%; bottom: 10%; border-radius: 50%; background: #050e094d; filter: blur(9px); transform: rotate(-5deg); }
+
+.pack-preview { background: radial-gradient(ellipse at 47% 43%, #456487, #20394c 47%, #112223 86%); }
+.pack-preview button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; background: transparent; }
+.pack-preview button:focus-visible { outline-offset: -4px; }
+.pack-images {
+  position: absolute;
+  top: 5%;
+  bottom: 38px;
+  left: 50%;
+  aspect-ratio: .8;
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(3px 7px 7px #01081466);
+}
+.pack-images img { position: absolute; left: 39%; width: auto; transform: translateX(-50%); }
+/* Align the visible bases and widths despite the different transparent margins. */
+.pack-closed { height: 100%; bottom: -6.2%; }
+.pack-open { height: 109%; bottom: -5.3%; opacity: 0; }
+.pack-images .pack-stick { height: 89%; bottom: -3.9%; left: 90%; }
+.opened .pack-closed { opacity: 0; }
+.opened .pack-open { opacity: 1; }
+.pack-toggle {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 4px 12px;
+  font-size: .75rem;
+  line-height: 1.25;
+  color: #ecf6ff;
+  background: #0a1d2abf;
+  border: 1px solid #abcee355;
+  border-radius: 20px;
+}
+.pack-preview button:hover .pack-toggle { border-color: #abcee3; }
+@media (prefers-reduced-motion: no-preference) {
+  .pack-images img { transition: opacity .16s ease-out; }
+}
 
 .picker-render { position: relative; width: 49%; max-width: 222px; height: 75%; transform: translate(-2%, -1%) rotate(-9deg); }
 .picker-box, .picker-box-depth { position: absolute; inset: 5% 23% 4% 8%; border-radius: 5px; }
@@ -250,6 +309,7 @@ function confirmSelection() {
 .picker-radio:checked + .picker-option-content { border-color: #bcac80; background: #253830; }
 .picker-radio:focus-visible + .picker-option-content { outline: 2px solid var(--picker-gold); outline-offset: 2px; }
 .picker-swatch { display: grid; height: 38px; place-items: center; background: #101e1a; border-radius: 5px; }
+.picker-swatch img { height: 36px; width: 24px; object-fit: contain; }
 .picker-swatch i {
   width: 14px;
   height: 24px;
@@ -277,7 +337,7 @@ function confirmSelection() {
   .picker-heading p { margin-top: .62rem; }
   .picker-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .picker-preview { position: static; isolation: auto; display: grid; grid-template-columns: minmax(108px, .8fr) minmax(0, 1fr); border-radius: 12px; }
-  .picker-art { min-height: 128px; aspect-ratio: auto; border: 0; border-right: 1px solid #647e6945; border-radius: 11px 0 0 11px; }
+  .picker-art { min-height: clamp(156px, 52vw, 218px); aspect-ratio: auto; border: 0; border-right: 1px solid #647e6945; border-radius: 11px 0 0 11px; }
   .picker-art-orbit { width: 73%; }
   .picker-render { width: 59%; }
   .picker-caption { padding: 13px 12px 14px; align-self: center; }

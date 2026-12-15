@@ -12,7 +12,7 @@ self.addEventListener('message', event => {
     for (const candidate of event.data.assets.slice(0, 60)) {
       if (typeof candidate !== 'string') continue;
       const url = new URL(candidate, self.location.origin);
-      if (url.origin === self.location.origin && /^\/assets\/[\w.-]+\.(js|css|webp|png)$/.test(url.pathname)) assets.push(url.pathname);
+      if (url.origin === self.location.origin && /^\/assets\/[\w.-]+\.(js|css|webp|png|wav)$/.test(url.pathname)) assets.push(url.pathname);
     }
     await Promise.allSettled([...new Set([shell, ...assets])].map(path => cache.add(path)));
   })());

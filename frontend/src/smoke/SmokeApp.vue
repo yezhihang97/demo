@@ -94,6 +94,7 @@ const stageHint = computed(() => {
   if (replaying.value) return '正在回放';
   if (!lit.value) return spent.value ? `${gesture}换一根` : `${gesture}点火`;
   if (exhaling.value) return '吐气时可连点烟圈';
+  if (inhaleMs.value > 0 && inhale?.source === 'tap') return '吸气中，稍后自动吐气';
   if (inhaleMs.value > 0) return `松手吐气，满 ${maxInhaleSeconds} 秒自动吐气`;
   return micOn.value ? '按住烟支或用气流吸气' : `${gesture}吸气`;
 });
@@ -106,13 +107,13 @@ const breathLabel = computed(() => {
 });
 const breathTime = computed(() => {
   const current = exhaling.value ? Math.max(100, exhaleMs.value) : inhaleMs.value;
-  const total = exhaling.value ? exhale.duration : maxInhaleMs;
+  const total = exhaling.value ? exhale.duration : inhale?.limit ?? maxInhaleMs;
   return `${(current / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)}`;
 });
 const progressPercent = computed(() => Math.round((1 - progress.value) * 100));
 const meterPercent = computed(() => {
   if (exhaling.value) return exhaleMs.value / exhale.duration * 100;
-  if (inhaleMs.value) return inhaleMs.value / maxInhaleMs * 100;
+  if (inhaleMs.value) return inhaleMs.value / inhale.limit * 100;
   return ignitionCharge.value * 100;
 });
 const labels = { tools: '工坊工具', settings: '雾效工具', scenes: '选择环境', leaderboard: '累计榜', challenges: '挑战与成就', works: '我的作品', gallery: '作品展厅', rooms: '联机房间', profile: '账号与记录', auth: '进入烟雾工坊', nickname: '设置公开昵称' };
@@ -303,6 +304,7 @@ function showStage() {
 }
 
 function selectStick(stick) {
+  sound?.resume();
   if (lit.value && stick.id !== config.stick) void finish('extinguished');
   if (!lit.value && spent.value) resetStick();
   config.stick = stick.id;
@@ -351,6 +353,16 @@ function pushEffect(type, data = {}, { relay = true, record = true, channel = 'l
   }
 }
 
+// On a phone using a local HTTP address, randomUUID may not be exposed.
+function roundNonce() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
 function ignite() {
   if (!requirePlayer() || lit.value) return;
   sound?.resume().catch(() => {});
@@ -363,7 +375,7 @@ function ignite() {
   const owner = user.value.id;
   round = {
     owner,
-    receipt: offline.value ? Promise.resolve(null) : api('/rounds/start', { method: 'POST', body: { nonce: crypto.randomUUID() } })
+    receipt: offline.value ? Promise.resolve(null) : api('/rounds/start', { method: 'POST', body: { nonce: roundNonce() } })
       .then(receipt => ({ ...receipt, receivedAt: performance.now() })).catch(error => {
         notice(error.status === 429 ? error.message : '本根进入练习状态');
         return null;
@@ -385,22 +397,24 @@ function closeExhale() {
   exhaleMs.value = 0;
   exhale = null;
   stage?.stopExhale();
-  sound?.stopExhale();
+  sound?.stopBreath();
 }
 
-function startInhale(source, now) {
+function startInhale(source, now, limit = maxInhaleMs) {
   if (inhale || exhaling.value || !lit.value || spent.value || panel.value || pickingStick.value || replaying.value) return;
-  inhale = { source, start: now, duration: 0 };
+  inhale = { source, start: now, duration: 0, limit };
+  sound?.play('inhale', { duration: limit / 1000 });
 }
 
 function advanceInhale(now) {
-  const duration = Math.min(maxInhaleMs, Math.max(inhale.duration, now - inhale.start));
+  const duration = Math.min(inhale.limit, Math.max(inhale.duration, now - inhale.start));
   burnPaper((duration - inhale.duration) / 24500);
   inhale.duration = duration;
   inhaleMs.value = duration;
 }
 
 function cancelInhale() {
+  if (inhale) sound?.stopBreath();
   inhale = null;
   inhaleMs.value = 0;
 }
@@ -489,11 +503,7 @@ function tapStick(now) {
   if (!lit.value) {
     if (spent.value) resetStick();
     ignite();
-  } else if (!spent.value && !inhale) {
-    const duration = 850;
-    burnPaper(duration / 24500);
-    beginExhale(now, duration);
-  }
+  } else startInhale('tap', now, 850);
 }
 
 function cancelHold() {
@@ -505,6 +515,7 @@ function cancelHold() {
 // The canvas uses pointer events. Cancel native tap zoom on the workbench,
 // preserving exactly one click when a finger is released on its button.
 function onStageTouchEnd(event) {
+  sound?.resume();
   if (!event.cancelable || event.defaultPrevented || event.target.closest('.stage-text')) return;
   event.preventDefault();
   const button = event.target.closest('button');
@@ -585,7 +596,7 @@ function tick(now) {
     burnPaper(elapsed / 150000);
     if (inhale) {
       advanceInhale(now);
-      if (inhale.duration >= maxInhaleMs) {
+      if (inhale.duration >= inhale.limit) {
         if (hold?.source === inhale.source) hold = null;
         endInhale(now);
       }
@@ -614,11 +625,20 @@ function toggleRecording(fromTools = false) {
 
 function play(events) {
   if (!Array.isArray(events) || !events.length) return;
-  const valid = events.filter(item => Number.isFinite(item?.at) && item.at >= 0 && item.at <= 30000 && ['ignite', 'puff', 'ring', 'ash', 'draw'].includes(item.type)).slice(0, 180).sort((a, b) => a.at - b.at);
+  const valid = events.filter(item => Number.isFinite(item?.at) && item.at >= 0 && item.at <= 30000 && ['ignite', 'puff', 'ring', 'ash', 'draw'].includes(item.type)).slice(0, 180);
   if (!valid.length) return;
+  // Clips only store the puff at release. Rebuild its lead-in without changing saved clips.
+  for (const puff of valid.filter(event => event.type === 'puff')) {
+    const seconds = puff.data?.duration;
+    if (!Number.isFinite(seconds) || seconds <= 0) continue;
+    const duration = Math.min(seconds, maxInhaleSeconds, puff.at / 1000);
+    if (duration > 0) valid.push({ at: puff.at - duration * 1000, type: 'inhale', data: { duration } });
+  }
+  valid.sort((a, b) => a.at - b.at);
   if (replayFrame) cancelAnimationFrame(replayFrame);
   stage?.stopExhale('replay');
-  sound?.stopExhale('replay');
+  sound?.resume();
+  sound?.stopBreath('replay');
   cancelHold();
   closeExhale();
   let current = 0;
@@ -628,6 +648,10 @@ function play(events) {
   const frame = now => {
     while (current < valid.length && valid[current].at <= now - begin) {
       const event = valid[current++];
+      if (event.type === 'inhale') {
+        sound?.play('inhale', event.data, 'replay');
+        continue;
+      }
       pushEffect(event.type, event.data, { relay: false, record: false, channel: 'replay' });
       const duration = event.data?.exhaleDuration;
       if (event.type === 'puff' && Number.isFinite(duration) && duration > 0) exhaleEnd = now + Math.min(4, duration) * 1000;

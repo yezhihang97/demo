@@ -1,5 +1,13 @@
+const lanqiArt = {
+  closed: new URL('./art/lanqi/closed.png', import.meta.url).href,
+  open: new URL('./art/lanqi/open.png', import.meta.url).href,
+  stick: new URL('./art/lanqi/stick.png', import.meta.url).href,
+  stickBounds: { x: 277, y: 100, width: 171, height: 1978, filterY: 1450 },
+};
+
 const stickDesigns = [
-  ['tideline', '潮汐线', '海岸', '雾白纸面和深青导线，灵感来自潮水留下的细痕。', '#e2eadf', '#6cb6a2', '#436c63', '#203b3d', 'tide', '01'],
+  // Keep the original ID for saved selections and collection records.
+  ['tideline', '蓝七', '海岸', '云蓝硬盒，白色烟纸，素黄滤嘴配细金环。', '#f8f7ef', '#d6ab58', '#dba64c', '#10243b', 'tide', '01', lanqiArt],
   ['kelp', '眠藻', '海岸', '微绿纸面配几何藻叶，沉静而柔软。', '#cfe4d2', '#85b16b', '#467447', '#224532', 'vines', '02'],
   ['salt', '盐花', '海岸', '盐晶纹压在清冷的浅蓝纸面，尾帽带一点银色。', '#e2edf0', '#b1c4da', '#648ea6', '#2b4960', 'grid', '03'],
   ['lighthouse', '灯塔', '海岸', '在薄雾与暖白之间，留下两圈橘红。', '#f1e3d3', '#db7a55', '#ad543f', '#66382d', 'stripes', '04'],
@@ -31,8 +39,8 @@ const stickDesigns = [
   ['wax-seal', '晚灯蜡印', '手作', '米白纸面配紫红尾帽，暖金色的弧纹像蜡印轻轻压过。', '#f2e4d7', '#efa16d', '#793f59', '#381f3d', 'phases', '30'],
 ];
 
-export const STICKS = stickDesigns.map(([id, name, series, description, paper, accent, filter, ink, pattern, detail]) => ({
-  id, name, series, description, paper, accent, filter, ink, pattern, detail,
+export const STICKS = stickDesigns.map(([id, name, series, description, paper, accent, filter, ink, pattern, detail, art]) => ({
+  id, name, series, description, paper, accent, filter, ink, pattern, detail, art,
 }));
 
 export const SCENES = [

@@ -20,11 +20,72 @@ function noiseBuffer(context, seconds) {
   return buffer;
 }
 
+const breathUrl = new URL('./sounds/breaths.wav', import.meta.url).href;
+
+// Two mixes stored in four equal slices: draw, release, draw, release.
+function airflow(context, output, noise, recording, inward, take, duration, power, ended) {
+  const start = context.currentTime;
+  const end = start + duration;
+  const gain = context.createGain();
+  const envelope = gain.gain;
+  const peak = inward ? 1.16 : .92 + .23 * power;
+  const pause = inward ? 0 : Math.min(.035, duration * .09);
+  const attack = Math.min(duration * .26, inward ? .044 : .085);
+  const tail = inward ? .95 : .59;
+  envelope.value = 0;
+  envelope.setValueAtTime(0, start + pause);
+  envelope.linearRampToValueAtTime(peak, start + attack);
+  envelope.linearRampToValueAtTime(peak, start + duration * tail);
+  envelope.linearRampToValueAtTime(0, end);
+  gain.connect(output);
+
+  const source = context.createBufferSource();
+  let offset;
+  if (recording && duration <= 2) {
+    const slice = recording.duration / 4;
+    // On short releases start nearer the first gust, without speeding up the voice.
+    const skip = inward ? 0 : clamp((1.05 - duration) * .28, 0, .23);
+    offset = (take * 2 + (inward ? 0 : 1)) * slice + skip;
+    source.buffer = recording;
+    source.playbackRate.value = .985 + Math.random() * .03;
+    source.connect(gain);
+  } else {
+    // A filtered air stream keeps the gesture audible during loading or offline.
+    const band = context.createBiquadFilter();
+    band.type = 'bandpass';
+    band.Q.value = 1.25;
+    band.frequency.setValueAtTime(inward ? 950 : 730, start);
+    band.frequency.exponentialRampToValueAtTime(inward ? 1540 : 395, end);
+    const level = context.createGain();
+    level.gain.value = inward ? .38 : .6;
+    source.buffer = noise;
+    source.loop = true;
+    offset = Math.random() * noise.duration;
+    source.connect(band).connect(level).connect(gain);
+  }
+  source.onended = ended;
+  source.start(start, offset);
+  source.stop(end);
+  return () => {
+    const now = context.currentTime;
+    if (now >= end) return;
+    const stop = context.state === 'running' ? Math.min(end, now + .025) : now;
+    const value = envelope.value;
+    envelope.cancelScheduledValues(now);
+    envelope.setValueAtTime(value, now);
+    envelope.linearRampToValueAtTime(0, stop);
+    source.stop(stop);
+  };
+}
+
 export function createAudio() {
   let config = DEFAULT_CONFIG;
   let context, ambientGain, effectsGain, ambientFilter, oscillator, modulation, noise;
   let destroyed = false;
-  const exhales = new Map();
+  let recording;
+  const takes = new Map();
+  const samples = fetch(breathUrl).then(response => response.ok ? response.arrayBuffer() : null).catch(() => null);
+  const breaths = new Map();
 
   function configure() {
     if (!context || !ambientGain) return;
@@ -49,6 +110,9 @@ export function createAudio() {
       if (!context) {
         context = new Constructor();
         noise = noiseBuffer(context, 2.4);
+        samples.then(bytes => {
+          if (bytes && !destroyed) return context.decodeAudioData(bytes);
+        }).then(decoded => { if (!destroyed) recording = decoded; }).catch(() => {});
         ambientGain = context.createGain();
         ambientGain.gain.value = 0;
         effectsGain = context.createGain();
@@ -69,7 +133,7 @@ export function createAudio() {
         configure();
         globalThis.document?.addEventListener('visibilitychange', visibility);
       }
-      if (context.state === 'suspended') await context.resume();
+      if (context.state === 'suspended' || context.state === 'interrupted') await context.resume();
       return context.state === 'running';
     } catch {
       return false;
@@ -77,7 +141,9 @@ export function createAudio() {
   }
 
   function visibility() {
-    if (context && globalThis.document.hidden) context.suspend().catch(() => {});
+    if (!context || !globalThis.document.hidden) return;
+    for (const channel of breaths.keys()) stopBreath(channel);
+    context.suspend().catch(() => {});
   }
 
   function tone(frequency, endFrequency, duration, level, wave = 'sine', delay = 0) {
@@ -95,7 +161,7 @@ export function createAudio() {
     source.stop(start + duration + .01);
   }
 
-  function breath(frequency, duration, level, delay = 0) {
+  function rustle(frequency, duration, level, delay = 0) {
     const start = context.currentTime + delay;
     const source = context.createBufferSource();
     const filter = context.createBiquadFilter();
@@ -115,36 +181,47 @@ export function createAudio() {
     return source;
   }
 
-  function stopExhale(channel = 'local') {
-    const source = exhales.get(channel);
-    if (!source) return;
-    exhales.delete(channel);
-    source.stop();
+  function stopBreath(channel = 'local') {
+    const voice = breaths.get(channel);
+    breaths.delete(channel);
+    voice?.stop?.();
+  }
+
+  function startBreath(inward, data, channel) {
+    stopBreath(channel);
+    const duration = inward ? data.duration : data.exhaleDuration;
+    const seconds = Number.isFinite(duration) && duration > 0 ? Math.min(4, duration) : .44;
+    const power = Number.isFinite(data.power) ? clamp(data.power, 0, 1) : .6;
+    const voice = {};
+    breaths.set(channel, voice);
+    const started = performance.now();
+    const done = () => { if (breaths.get(channel) === voice) breaths.delete(channel); };
+    function begin() {
+      if (breaths.get(channel) !== voice) return;
+      const remaining = seconds - (performance.now() - started) / 1000;
+      if (remaining < .02 || context.state !== 'running') return done();
+      if (inward) takes.set(channel, 1 - (takes.get(channel) ?? 1));
+      voice.stop = airflow(context, effectsGain, noise, recording, inward, takes.get(channel) ?? 0, remaining, power, done);
+    }
+    // A touch can resume Web Audio after the first pointer event on mobile.
+    if (context.state === 'running') begin();
+    else resume().then(begin);
   }
 
   function play(type, data = {}, channel = 'local') {
-    if (context?.state !== 'running' || config.effects === 0 || destroyed) return;
+    if (!context || config.effects === 0 || destroyed || globalThis.document?.hidden) return;
+    if (type === 'inhale' || type === 'puff') return startBreath(type === 'inhale', data, channel);
+    if (context.state !== 'running') return;
     switch (type) {
       case 'ignite':
-        breath(config.lighter === 'arc' ? 3300 : 1550, .15, .23);
+        rustle(config.lighter === 'arc' ? 3300 : 1550, .15, .23);
         tone(config.lighter === 'arc' ? 490 : 202, 83, .11, .12, 'triangle');
         break;
-      case 'puff': {
-        stopExhale(channel);
-        const duration = Number.isFinite(data.exhaleDuration) && data.exhaleDuration > 0 ? Math.min(4, data.exhaleDuration) : .44;
-        const source = breath(610, duration, .11);
-        exhales.set(channel, source);
-        source.addEventListener('ended', () => {
-          if (exhales.get(channel) === source) exhales.delete(channel);
-        }, { once: true });
-        break;
-      }
       case 'ring':
         tone(280, 460, .23, .09, 'sine');
         tone(554, 655, .16, .045, 'sine', .045);
         break;
-      case 'ash': breath(1170, .19, .10); break;
-      case 'extinguish': breath(560, .24, .09); break;
+      case 'extinguish': rustle(560, .24, .09); break;
       case 'complete':
         tone(330, 340, .11, .065);
         tone(440, 455, .22, .063, 'sine', .105);
@@ -154,12 +231,13 @@ export function createAudio() {
 
   function destroy() {
     destroyed = true;
-    exhales.clear();
+    recording = null;
+    for (const channel of breaths.keys()) stopBreath(channel);
     globalThis.document?.removeEventListener('visibilitychange', visibility);
     if (context?.state !== 'closed') context?.close().catch(() => {});
   }
 
-  return { resume, setConfig, play, stopExhale, destroy };
+  return { resume, setConfig, play, stopBreath, destroy };
 }
 
 export function createBreathMonitor({ onBreath, onLevel, onError } = {}) {

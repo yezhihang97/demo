@@ -519,45 +519,68 @@ function paintScorch(ctx, { x, tip, stem }, heat, lit, paperHeight) {
   ctx.restore();
 }
 
-function paintStick(ctx, geometry, stick, burn, seconds, reducedMotion) {
-  const { x, tip, ashTop, freshTip, filterTop, base, stem, paperLength, crumbling } = geometry;
+function paintPaperTarnish(ctx, left, tip, stem, paperHeight) {
+  const height = Math.max(.5, Math.min(stem * .56, paperHeight));
+  ctx.fillStyle = gradient(ctx, 0, tip, 0, tip + height,
+    [[0, '#4e3229db'], [.22, '#83645384'], [.58, '#bd86622e'], [1, '#d3ab7c00']]);
+  ctx.fillRect(left, tip, stem, height);
+}
+
+function paintStickImage(ctx, { x, freshTip, tip, filterTop, base, stem }, image, burned) {
+  const left = x - stem / 2;
+  if (burned) {
+    ctx.save();
+    ctx.beginPath();
+    if (tip < filterTop) traceScorch(ctx, left, tip, stem, -.40, false, filterTop);
+    else {
+      ctx.moveTo(left, filterTop);
+      ctx.lineTo(left + stem, filterTop);
+    }
+    ctx.lineTo(left + stem, base);
+    ctx.lineTo(left, base);
+    ctx.closePath();
+    ctx.clip();
+  }
+  ctx.drawImage(image, left, freshTip, stem, base - freshTip);
+  if (burned) {
+    if (tip < filterTop) paintPaperTarnish(ctx, left, tip, stem, filterTop - tip);
+    ctx.restore();
+  }
+}
+
+function paintProceduralStick(ctx, { x, tip, filterTop, base, stem }, stick, burned, plain) {
   const left = x - stem / 2;
   const paperHeight = filterTop - tip;
   const filterHeight = base - filterTop;
-  const nearEnd = clamp(paperHeight / (stem * .69), 0, 1);
-  const flicker = reducedMotion ? .94 : .96 + .04 * Math.sin(seconds * 12.8);
-  const heat = burn.lit ? (.15 + nearEnd * (.20 + burn.inhale * (.47 * burn.charging + .07))) * flicker : burn.charging * .18;
-
-  ctx.fillStyle = tone(stick.ink, .38);
-  ctx.beginPath();
-  ctx.ellipse(x, base + 9, stem * 1.1, stem * .25, 0, 0, TAU);
-  ctx.fill();
-
-  if (heat > 0) {
-    glow(ctx, x, tip, stem * (1.3 + burn.inhale * burn.charging * .56), '#fcb879', heat * .70);
-    glow(ctx, x, tip, stem * .68, '#ff8053', heat * .52);
-  }
+  const ink = plain ? '#8f6a3c' : stick.ink;
+  const filter = plain ? '#dbb768' : stick.filter;
+  const accent = plain ? '#ecd18b' : stick.accent;
 
   ctx.save();
   rounded(ctx, left, filterTop - 1, stem, filterHeight + 1, stem * .21);
   ctx.clip();
   ctx.fillStyle = gradient(ctx, left, 0, left + stem, 0,
-    [[0, stick.ink], [.19, stick.filter], [.43, stick.accent], [.67, stick.filter], [1, stick.ink]]);
+    [[0, ink], [.19, filter], [.43, accent], [.67, filter], [1, ink]]);
   ctx.fillRect(left, filterTop - 1, stem, filterHeight + 1);
-  paintFilterPattern(ctx, left, filterTop, stem, filterHeight, stick);
-  ctx.fillStyle = gradient(ctx, 0, filterTop, 0, base, [[0, tone(stick.ink, .1)], [.72, tone(stick.ink, 0)], [1, tone(stick.ink, .47)]]);
+  if (!plain) paintFilterPattern(ctx, left, filterTop, stem, filterHeight, stick);
+  ctx.fillStyle = gradient(ctx, 0, filterTop, 0, base, [[0, tone(ink, .1)], [.72, tone(ink, 0)], [1, tone(ink, .47)]]);
   ctx.fillRect(left, filterTop, stem, filterHeight);
-  ctx.fillStyle = tone(stick.ink, .78);
-  ctx.fillRect(left, filterTop + 5, stem, 3.2);
-  ctx.fillStyle = tone(stick.accent, .90);
-  ctx.fillRect(left, filterTop + 5.3, stem, .75);
-  ctx.fillStyle = tone('#f9f6dc', .24);
-  ctx.fillRect(left + stem * .17, filterTop + 11, 1, Math.max(1, filterHeight - 13));
+  if (plain) {
+    ctx.fillStyle = gradient(ctx, left, 0, left + stem, 0, [[0, '#997131'], [.4, '#f4de92'], [1, '#a27732']]);
+    ctx.fillRect(left, filterTop + .30, stem, 2.0);
+  } else {
+    ctx.fillStyle = tone(ink, .78);
+    ctx.fillRect(left, filterTop + 5, stem, 3.2);
+    ctx.fillStyle = tone(accent, .90);
+    ctx.fillRect(left, filterTop + 5.3, stem, .75);
+    ctx.fillStyle = tone('#f9f6dc', .24);
+    ctx.fillRect(left + stem * .17, filterTop + 11, 1, Math.max(1, filterHeight - 13));
+  }
   ctx.restore();
 
   if (paperHeight > 0) {
     ctx.save();
-    if (burn.lit || burn.progress > 0) {
+    if (burned) {
       ctx.beginPath();
       traceScorch(ctx, left, tip, stem, -.40, false, filterTop + .35);
       ctx.lineTo(left + stem, filterTop + .6);
@@ -576,27 +599,46 @@ function paintStick(ctx, geometry, stick, burn, seconds, reducedMotion) {
       ctx.quadraticCurveTo(x, row + .72, left + stem, row);
     }
     ctx.stroke();
-    if (burn.lit || burn.progress > 0) {
-      const tarnish = Math.max(.5, Math.min(stem * .56, paperHeight));
-      ctx.fillStyle = gradient(ctx, 0, tip, 0, tip + tarnish,
-        [[0, '#4e3229db'], [.22, '#83645384'], [.58, '#bd86622e'], [1, '#d3ab7c00']]);
-      ctx.fillRect(left, tip, stem, tarnish);
+    if (burned) paintPaperTarnish(ctx, left, tip, stem, paperHeight);
+    if (!plain) {
+      ctx.fillStyle = tone(ink, .31);
+      ctx.fillRect(left + stem * .15, filterTop - 1.5, stem * .70, .8);
     }
-    ctx.fillStyle = tone(stick.ink, .31);
-    ctx.fillRect(left + stem * .15, filterTop - 1.5, stem * .70, .8);
     ctx.restore();
   }
+}
 
-  if (burn.lit || burn.progress > 0) {
+function paintStick(ctx, geometry, stick, image, burn, seconds, reducedMotion) {
+  const { x, tip, ashTop, freshTip, filterTop, base, stem, paperLength, crumbling } = geometry;
+  const paperHeight = filterTop - tip;
+  const nearEnd = clamp(paperHeight / (stem * .69), 0, 1);
+  const flicker = reducedMotion ? .94 : .96 + .04 * Math.sin(seconds * 12.8);
+  const heat = burn.lit ? (.15 + nearEnd * (.20 + burn.inhale * (.47 * burn.charging + .07))) * flicker : burn.charging * .18;
+  const burned = burn.lit || burn.progress > 0;
+
+  ctx.fillStyle = tone(stick.ink, .38);
+  ctx.beginPath();
+  ctx.ellipse(x, base + 9, stem * 1.1, stem * .25, 0, 0, TAU);
+  ctx.fill();
+
+  if (heat > 0) {
+    glow(ctx, x, tip, stem * (1.3 + burn.inhale * burn.charging * .56), '#fcb879', heat * .70);
+    glow(ctx, x, tip, stem * .68, '#ff8053', heat * .52);
+  }
+
+  if (image) paintStickImage(ctx, geometry, image, burned);
+  else paintProceduralStick(ctx, geometry, stick, burned, Boolean(stick.art?.stick));
+
+  if (burned) {
     paintAsh(ctx, { x, top: ashTop, bottom: tip, stem, grainStart: freshTip, grainLength: paperLength, crumbling });
     paintScorch(ctx, geometry, heat, burn.lit, paperHeight);
-  } else {
+  } else if (!image) {
     ctx.fillStyle = tone(stick.ink, .57);
     ctx.beginPath();
     ctx.ellipse(x, tip + .9, stem * .47, Math.min(2.4, paperHeight * .4), 0, 0, TAU);
     ctx.fill();
     ctx.fillStyle = tone(stick.paper, .64);
-    ctx.fillRect(left + stem * .24, tip, stem * .49, .8);
+    ctx.fillRect(x - stem * .26, tip, stem * .49, .8);
   }
 }
 
@@ -607,6 +649,7 @@ export function createStage(canvas, { onGesture } = {}) {
   const back = background.getContext('2d', { alpha: false });
   let config = sanitizeConfig(DEFAULT_CONFIG);
   let stick = STICKS[0];
+  let stickArtwork = null;
   let burn = { lit: false, burning: false, progress: 0, charging: 0, ash: 0 };
   let progress = 0, charging = 0, ashGap = 0, inhale = 0;
   let ashTransition = null, pendingAsh = null, crumbling = 0;
@@ -617,6 +660,7 @@ export function createStage(canvas, { onGesture } = {}) {
   let smoothFrameTime = 16.7, slowerDevice = false, lastQualityCheck = 0;
   const mediaMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   const sprites = new Map();
+  const artworks = new Map();
   const particles = [];
   const exhales = new Map();
   const ashEffects = [];
@@ -647,16 +691,53 @@ export function createStage(canvas, { onGesture } = {}) {
   }
 
   function geometry() {
-    const stem = clamp(w * .056, 18, 31);
     const portraitStage = w < 550 && h > w;
     const length = Math.min(h * (portraitStage ? .42 : .445), 265);
+    const stem = stickArtwork ? length * stickArtwork.aspect : clamp(w * .056, 18, 31);
     const base = h * .756;
-    const filterTop = base - length * .28;
-    const freshTip = filterTop - length * .72;
+    const filterTop = base - length * (stickArtwork?.filterRatio ?? .28);
+    const freshTip = base - length;
     const paperLength = filterTop - freshTip;
     const tip = freshTip + paperLength * progress;
     const ashTop = Math.min(tip, freshTip + paperLength * ashGap);
     return { x: w / 2, stem, base, filterTop, freshTip, tip, ashTop, paperLength, crumbling };
+  }
+
+  function loadStickArtwork(art) {
+    const url = art?.stick;
+    const bounds = art?.stickBounds;
+    if (typeof url !== 'string' || !url || !bounds) return null;
+    if (artworks.has(url)) return artworks.get(url);
+    const { x, y, width, height, filterY } = bounds;
+    if (![x, y, width, height].every(Number.isFinite) || x < 0 || y < 0 || width <= 0 || height <= 0) return null;
+
+    const source = document.createElement('img');
+    const aspect = width / height;
+    const filterRatio = Number.isFinite(filterY) ? clamp((y + height - filterY) / height, .15, .55) : .28;
+    const artwork = { source, image: null, aspect, filterRatio };
+    artworks.set(url, artwork);
+    const releaseSource = () => {
+      source.onload = source.onerror = null;
+      artwork.source = null;
+    };
+    source.onload = () => {
+      releaseSource();
+      if (destroyed || x + width > source.naturalWidth || y + height > source.naturalHeight) return;
+      const image = document.createElement('canvas');
+      // The stage caps image height at 265 CSS pixels and its pixel ratio at 2.
+      image.height = Math.max(1, Math.round(Math.min(height, 530)));
+      image.width = Math.max(1, Math.round(image.height * aspect));
+      const imageContext = image.getContext('2d');
+      if (!imageContext) return;
+      imageContext.imageSmoothingQuality = 'high';
+      imageContext.drawImage(source, x, y, width, height, 0, 0, image.width, image.height);
+      artwork.image = image;
+      if (stickArtwork === artwork) needsDraw = true;
+    };
+    source.onerror = releaseSource;
+    source.decoding = 'async';
+    source.src = url;
+    return artwork;
   }
 
   function smokeSprite(hex) {
@@ -993,7 +1074,7 @@ export function createStage(canvas, { onGesture } = {}) {
       }
     }
     drawSmoke();
-    paintStick(ctx, current, stick, { ...burn, progress, charging, inhale }, seconds, reduced());
+    paintStick(ctx, current, stick, stickArtwork?.image, { ...burn, progress, charging, inhale }, seconds, reduced());
     drawAshDebris();
     needsDraw = false;
     paintedParticles = particles.length > 0;
@@ -1049,6 +1130,7 @@ export function createStage(canvas, { onGesture } = {}) {
     const next = STICKS.find((item) => item.id === id) || STICKS[0];
     if (stick !== next) needsDraw = true;
     stick = next;
+    stickArtwork = loadStickArtwork(next.art);
   }
 
   function setBurn(value = {}) {
@@ -1206,6 +1288,7 @@ export function createStage(canvas, { onGesture } = {}) {
   globalThis.addEventListener('blur', cancelPointer);
   const scroll = () => refreshMousePoint();
   globalThis.addEventListener('scroll', scroll, { capture: true, passive: true });
+  setStick(stick);
   fit();
   draw(0);
   visibility();
@@ -1227,6 +1310,11 @@ export function createStage(canvas, { onGesture } = {}) {
     ashEffects.length = 0;
     particles.length = 0;
     sprites.clear();
+    for (const { source } of artworks.values()) {
+      if (source) source.onload = source.onerror = null;
+    }
+    artworks.clear();
+    stickArtwork = null;
   }
 
   return { setConfig, setStick, setBurn, emit, stopExhale, exportPng, destroy };
