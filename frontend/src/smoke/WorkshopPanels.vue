@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { SCENES, STICKS, sanitizeConfig } from './catalog.mjs';
+import { SCENES, STICKS, isUnlocked, unlockLabel, sanitizeConfig } from './catalog.mjs';
 import {
   achievementList, cleanClip, createChallenge, currentChallengeId, listLocalWorks,
   removeLocalWork, saveLocalWork, shareUrl
@@ -505,8 +505,8 @@ function loadMoreWorks() {
       <template v-if="panel === 'leaderboard'">
         <div class="ws-summary">
           <div><span>我的排名</span><strong>{{ board.rank ? `#${board.rank}` : '—' }}</strong></div>
-          <div><span>今天完成</span><strong>{{ profileStats.today ?? 0 }}<small> 根</small></strong></div>
-          <div><span>累计完成</span><strong>{{ profileStats.total ?? 0 }}<small> 根</small></strong></div>
+          <div><span>今日体验</span><strong>{{ profileStats.today ?? 0 }}<small> 根</small></strong></div>
+          <div><span>累计体验</span><strong>{{ profileStats.total ?? 0 }}<small> 根</small></strong></div>
         </div>
         <div class="ws-section-heading"><h3>全站累计</h3><button class="ws-quiet" type="button" :disabled="loading" @click="loadPanel">刷新</button></div>
         <p v-if="loading" class="ws-empty">正在读取排行榜…</p>
@@ -522,12 +522,12 @@ function loadMoreWorks() {
 
       <template v-if="panel === 'profile'">
         <div class="ws-summary">
-          <div><span>今日完成</span><strong>{{ profileStats.today ?? 0 }}<small> 根</small></strong></div>
-          <div><span>累计完成</span><strong>{{ profileStats.total ?? 0 }}<small> 根</small></strong></div>
+          <div><span>今日体验</span><strong>{{ profileStats.today ?? 0 }}<small> 根</small></strong></div>
+          <div><span>累计体验</span><strong>{{ profileStats.total ?? 0 }}<small> 根</small></strong></div>
           <div><span>外观收录</span><strong>{{ collectedSticks.length }}<small> / {{ STICKS.length }}</small></strong></div>
         </div>
         <div class="ws-section-heading"><h3>近两周记录</h3><span>北京时间</span></div>
-        <p v-if="!personalHistory.length" class="ws-empty">当日完成记录会显示在这里。</p>
+        <p v-if="!personalHistory.length" class="ws-empty">体验记录会显示在这里。</p>
         <ul v-else class="ws-history">
           <li v-for="day in personalHistory" :key="day.date"><time :datetime="day.date">{{ day.date }}</time><strong>{{ day.count }} 根</strong></li>
         </ul>
@@ -538,10 +538,15 @@ function loadMoreWorks() {
             <small>{{ item.unlocked ? '已解锁' : '待解锁' }}</small>
           </li>
         </ul>
-        <div class="ws-section-heading"><h3>外观收藏</h3><span>{{ collectedSticks.length }} / {{ STICKS.length }}</span></div>
-        <p v-if="!collectedSticks.length" class="ws-empty">体验过的外观会收录在这里。</p>
-        <div v-else class="ws-collection">
-          <button v-for="stick in collectedSticks" :key="stick.id" class="ws-tag" type="button" @click="emit('configure', { stick: stick.id }); emit('close')">{{ stick.name }}</button>
+        <div class="ws-section-heading"><h3>外观收藏</h3><span>活跃 {{ profileStats.activeDays ?? 0 }}/30 天 · 完成 {{ profileStats.completed ?? 0 }} 根</span></div>
+        <p class="ws-empty">每天首次完整体验记 1 个活跃日，按北京时间计算，间断不清零。每根都计入累计进度，提前熄灭和离线练习除外。</p>
+        <div v-if="collectedSticks.length" class="ws-collection">
+          <button v-for="stick in collectedSticks" :key="stick.id" class="ws-tag" type="button"
+                  :style="{ color: stick.rarity.color }"
+                  :disabled="!isUnlocked(stick.id, profileStats.completed, profileStats.activeDays)"
+                  @click="emit('configure', { stick: stick.id }); emit('close')">
+            {{ stick.name }}<small v-if="!isUnlocked(stick.id, profileStats.completed, profileStats.activeDays)"> · {{ unlockLabel(stick) }}</small>
+          </button>
         </div>
         <div class="ws-account-footer"><button class="ws-button" type="button" @click="emit('logout')">退出登录</button></div>
       </template>

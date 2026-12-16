@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { HttpError, json, readJson, requireMethod } from './http.mjs';
+import { STARTER_ID, isUnlocked, unlockRule } from '../shared/smoke-unlocks.mjs';
 
 const routes = '/api/smoke/';
 const sessionCookie = 'smoke_session';
@@ -74,7 +75,7 @@ function issueSession(request, db, userId, now) {
 
 function currentUser(request, db, now) {
   const token = readToken(request);
-  return token ? db.first(`SELECT a.id, a.username, a.nickname, a.nickname_key, a.preferences, a.total
+  return token ? db.first(`SELECT a.id, a.username, a.nickname, a.nickname_key, a.preferences, a.total, a.completed
     FROM smoke_sessions s JOIN smoke_accounts a ON a.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, token, now) : null;
 }
 
@@ -84,12 +85,22 @@ function requireUser(user, profile = true) {
   return user;
 }
 
+function dailyProgress(db, userId, day) {
+  // Count distinct Beijing dates across all history, independent of the recent activity chart.
+  const { activeDays, lastDay } = db.first(`SELECT COUNT(*) AS activeDays, MAX(day) AS lastDay FROM (
+    SELECT day FROM smoke_daily WHERE user_id = ? AND has_completion = 1 AND day <= ?
+    ORDER BY day DESC LIMIT 30
+  )`, userId, day);
+  return { activeDays, completedToday: lastDay === day };
+}
+
 function viewUser(db, userId, now) {
-  const user = db.first('SELECT id, username, nickname, preferences, total FROM smoke_accounts WHERE id = ?', userId);
+  const user = db.first('SELECT id, username, nickname, preferences, total, completed FROM smoke_accounts WHERE id = ?', userId);
   if (!user) return null;
   const day = dayInBeijing(now);
   const history = db.all('SELECT day AS date, count FROM smoke_daily WHERE user_id = ? AND day >= ? ORDER BY day DESC', userId, dayInBeijing(now - 30 * 24 * hour));
-  return { ...user, preferences: JSON.parse(user.preferences), today: history.find(row => row.date === day)?.count ?? 0, history };
+  return { ...user, ...dailyProgress(db, userId, day), preferences: JSON.parse(user.preferences),
+    today: history.find(row => row.date === day)?.count ?? 0, history };
 }
 
 async function authenticate(request, ctx, now, register) {
@@ -128,11 +139,19 @@ function leaderboard(db, user, now) {
   return { entries: entries.map((entry, index) => ({ rank: index + 1, ...entry })), rank };
 }
 
-function startRound(db, userId, nonce, now) {
+function startRound(db, user, { nonce, stick = STARTER_ID }, now) {
   if (typeof nonce !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(nonce)) {
     throw new HttpError(400, '本次体验编号无效。');
   }
+  const rule = unlockRule(stick);
+  if (!rule) throw new HttpError(400, '烟支款式无效。');
+  const userId = user.id;
   return db.transaction(() => {
+    const activeDays = rule.day ? dailyProgress(db, userId, dayInBeijing(now)).activeDays : 0;
+    if (!isUnlocked(stick, user.completed, activeDays)) {
+      const target = rule.day ? `累计活跃 ${rule.day} 天` : `累计完整体验 ${rule.count} 根`;
+      throw new HttpError(403, `${target}后解锁这款烟支。`);
+    }
     db.run('UPDATE smoke_rounds SET finished_at = ? WHERE user_id = ? AND finished_at IS NULL AND started_at <= ?', now, userId, now - roundAge);
     const previous = db.first('SELECT id, started_at AS startedAt FROM smoke_rounds WHERE user_id = ? AND nonce = ?', userId, nonce);
     if (previous) return previous;
@@ -160,9 +179,11 @@ function finishRound(db, userId, body, now) {
     const counted = draws >= 1 && elapsed >= 1200 && elapsed <= roundAge;
     db.run('UPDATE smoke_rounds SET finished_at = ?, counted = ? WHERE id = ?', now, Number(counted), id);
     if (counted) {
-      db.run('UPDATE smoke_accounts SET total = total + 1 WHERE id = ?', userId);
-      db.run(`INSERT INTO smoke_daily (user_id, day, count) VALUES (?, ?, 1)
-        ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1`, userId, dayInBeijing(now));
+      const burned = Number(outcome === 'burned');
+      db.run('UPDATE smoke_accounts SET total = total + 1, completed = completed + ? WHERE id = ?', burned, userId);
+      db.run(`INSERT INTO smoke_daily (user_id, day, count, has_completion) VALUES (?, ?, 1, ?)
+        ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1,
+        has_completion = MAX(has_completion, excluded.has_completion)`, userId, dayInBeijing(now), burned);
     }
     return counted;
   });
@@ -475,7 +496,7 @@ async function route(request, ctx) {
     requireMethod(request, 'POST');
     const { id } = requireUser(user);
     limit(db, 'round', id, now, 150, 60_000);
-    if (path === 'rounds/start') return json(startRound(db, id, (await readJson(request)).nonce, now));
+    if (path === 'rounds/start') return json(startRound(db, user, await readJson(request), now));
     const counted = finishRound(db, id, await readJson(request), now);
     return json({ counted, user: viewUser(db, id, now) });
   }

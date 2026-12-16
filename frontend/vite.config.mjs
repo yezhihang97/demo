@@ -29,6 +29,10 @@ export default defineConfig({
   publicDir: 'assets',
   plugins: [vue(), quizDevelopmentPages],
   build: {
+    // The picker only needs six thumbnails and one full preview at a time.
+    assetsInlineLimit(path) {
+      if (path.replaceAll('\\', '/').includes('/src/smoke/art/')) return false;
+    },
     rollupOptions: {
       input: ['index.html', 'test/index.html', 'smoke/index.html'].map(path => fileURLToPath(new URL(path, import.meta.url)))
     }

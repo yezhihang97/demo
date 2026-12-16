@@ -84,7 +84,7 @@ export function createAudio() {
   let destroyed = false;
   let recording;
   const takes = new Map();
-  const samples = fetch(breathUrl).then(response => response.ok ? response.arrayBuffer() : null).catch(() => null);
+  const samples = fetch(breathUrl, { priority: 'low' }).then(response => response.ok ? response.arrayBuffer() : null).catch(() => null);
   const breaths = new Map();
 
   function configure() {

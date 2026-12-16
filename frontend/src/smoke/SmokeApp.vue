@@ -1,15 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ASH_STYLES, DEFAULT_CONFIG, FORMATIONS, LIGHTERS, SCENES, SHAPES, STICKS, sanitizeConfig } from './catalog.mjs';
+import { ASH_STYLES, DEFAULT_CONFIG, DEFAULT_STICK, FORMATIONS, LIGHTERS, SCENES, SHAPES, STICKS, isUnlocked, sanitizeConfig } from './catalog.mjs';
 import { createStage } from './stage.mjs';
+import { inhaleBurn, maxInhaleMs, passiveBurn } from './burn.mjs';
 import { createAudio, createBreathMonitor } from './audio.mjs';
 import { challengeStep, createChallenge, decodeRecipe, decodeReplay } from './player-tools.mjs';
 import StickPicker from './StickPicker.vue';
 import WorkshopPanels from './WorkshopPanels.vue';
 
 const storage = 'smoke-workshop:';
-const maxInhaleSeconds = 2;
-const maxInhaleMs = maxInhaleSeconds * 1000;
+const maxInhaleSeconds = maxInhaleMs / 1000;
 const minInhaleMs = 120;
 const igniteHoldMs = 450;
 const manualAshThreshold = 0.025;
@@ -24,7 +24,8 @@ function writeLocal(key, value) {
 }
 
 const blankRecords = () => ({ played: 0, draws: 0, rings: 0, ashes: 0, scenes: [], sticks: [], best: {}, secret: false });
-const config = reactive(sanitizeConfig({ ...DEFAULT_CONFIG, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, ...readLocal('config', {}) }));
+const savedConfig = sanitizeConfig({ ...DEFAULT_CONFIG, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, ...readLocal('config', {}) });
+const config = reactive({ ...savedConfig, stick: DEFAULT_STICK.id });
 const records = reactive(blankRecords());
 const canvas = ref(null);
 const dialog = ref(null);
@@ -77,13 +78,20 @@ let toastTimer;
 let preferenceTimer;
 let flashTimer;
 let presenceTimer;
+// The server awards the day. Re-read its status if the page spans Beijing midnight.
+const beijingDay = () => Math.floor((Date.now() + 8 * 3600000) / 86400000);
+let presenceDay = beijingDay();
 let replayFrame;
 let anonymousPanel;
 let returnFocus;
 let authVersion = 0;
+let refreshingAccount = false;
 
 const ready = computed(() => Boolean(user.value?.nickname));
-const currentStick = computed(() => STICKS.find(stick => stick.id === config.stick) || STICKS[0]);
+const completedCount = computed(() => ready.value ? user.value.completed ?? 0 : 0);
+const activeDays = computed(() => ready.value ? user.value.activeDays ?? 0 : 0);
+const available = id => isUnlocked(id, completedCount.value, activeDays.value);
+const currentStick = computed(() => STICKS.find(stick => stick.id === config.stick) || DEFAULT_STICK);
 const currentScene = computed(() => SCENES.find(scene => scene.id === config.scene) || SCENES[0]);
 const spent = computed(() => progress.value >= 1);
 const exhaling = computed(() => exhaleMs.value > 0);
@@ -110,7 +118,7 @@ const breathTime = computed(() => {
   const total = exhaling.value ? exhale.duration : inhale?.limit ?? maxInhaleMs;
   return `${(current / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)}`;
 });
-const progressPercent = computed(() => Math.round((1 - progress.value) * 100));
+const progressPercent = computed(() => ((1 - progress.value) * 100).toFixed(1));
 const meterPercent = computed(() => {
   if (exhaling.value) return exhaleMs.value / exhale.duration * 100;
   if (inhaleMs.value) return inhaleMs.value / inhale.limit * 100;
@@ -151,24 +159,30 @@ function loadAccount(data, restore = false) {
     const synced = stored.records || {};
     const merged = { ...blankRecords(), ...memory, ...synced };
     for (const key of ['played', 'draws', 'rings', 'ashes']) merged[key] = Math.max(Number(memory[key]) || 0, Number(synced[key]) || 0);
-    for (const key of ['scenes', 'sticks']) merged[key] = [...new Set([...(memory[key] || []), ...(synced[key] || [])])];
+    for (const key of ['scenes', 'sticks']) {
+      const collected = [memory[key], synced[key]].filter(Array.isArray).flat();
+      merged[key] = [...new Set(collected)];
+    }
     const bestKeys = new Set([...Object.keys(memory.best || {}), ...Object.keys(synced.best || {})]);
     merged.best = Object.fromEntries([...bestKeys].map(key => [key, Math.max(Number(memory.best?.[key]) || 0, Number(synced.best?.[key]) || 0)]));
     merged.secret = Boolean(memory.secret || synced.secret);
     Object.assign(records, merged);
-    if (stored.config) {
-      const stick = pickingStick.value === 'entry' ? stored.config.stick ?? config.stick : config.stick;
-      Object.assign(config, sanitizeConfig({ ...config, ...stored.config, stick }));
-    }
+    const stick = pickingStick.value === 'entry' ? stored.config?.stick ?? savedConfig.stick : config.stick;
+    Object.assign(config, sanitizeConfig({ ...config, ...stored.config, stick }));
   } else if (data === null) Object.assign(records, blankRecords());
+  if (!available(config.stick)) config.stick = DEFAULT_STICK.id;
 }
 
 async function refreshAccount({ initial = false } = {}) {
+  if (refreshingAccount) return;
+  refreshingAccount = true;
   const version = authVersion;
   try {
-    const result = await api('/me');
+    const result = await api('/me', { signal: globalThis.AbortSignal?.timeout?.(10000) });
     if (version !== authVersion) return;
     offline.value = false;
+    // A finish response may have already unlocked a style while /me was in flight.
+    if (result.user && result.user.id === user.value?.id && result.user.total < user.value.total) return;
     loadAccount(result.user, initial || (result.user && user.value?.id !== result.user.id));
     if (result.user && !result.user.nickname) open('nickname');
   } catch {
@@ -176,6 +190,7 @@ async function refreshAccount({ initial = false } = {}) {
     offline.value = true;
     if (initial) loadAccount(readLocal('account', null), true);
   } finally {
+    refreshingAccount = false;
     if (version === authVersion) loading.value = false;
   }
 }
@@ -213,6 +228,7 @@ function open(value) {
 }
 
 function close() {
+  anonymousPanel = null;
   panel.value = '';
   authError.value = '';
   nextTick(() => returnFocus?.isConnected && returnFocus.focus());
@@ -252,6 +268,7 @@ async function setNickname() {
   authError.value = '';
   try {
     const data = await api('/profile', { method: 'POST', body: { nickname: credentials.nickname } });
+    authVersion++;
     loadAccount(data.user);
     credentials.nickname = '';
     enter();
@@ -269,7 +286,7 @@ function enter() {
 
 async function logout() {
   try {
-    if (lit.value) await finish('extinguished');
+    if (lit.value) await finish();
     await api('/logout', { method: 'POST', body: {} });
     authVersion++;
     clearTimeout(preferenceTimer);
@@ -283,6 +300,10 @@ async function logout() {
 
 async function toPresence() {
   if (offline.value || document.hidden) return;
+  if (presenceDay !== beijingDay()) {
+    presenceDay = beijingDay();
+    if (ready.value) void refreshAccount();
+  }
   try { online.value = (await api('/presence', ready.value ? { method: 'POST', body: {} } : {})).online; } catch { online.value = null; }
 }
 
@@ -292,6 +313,7 @@ function rememberChoice(key, value) {
 }
 
 function showStickPicker() {
+  if (lit.value && spent.value) void finish();
   cancelHold();
   closeExhale();
   pickingStick.value = 'switch';
@@ -304,8 +326,9 @@ function showStage() {
 }
 
 function selectStick(stick) {
+  if (!available(stick.id)) return;
   sound?.resume();
-  if (lit.value && stick.id !== config.stick) void finish('extinguished');
+  if (lit.value && stick.id !== config.stick) void finish();
   if (!lit.value && spent.value) resetStick();
   config.stick = stick.id;
   rememberChoice('sticks', stick.id);
@@ -313,7 +336,15 @@ function selectStick(stick) {
 }
 
 function selectScene(scene) { config.scene = scene.id; rememberChoice('scenes', scene.id); }
-function configure(value) { Object.assign(config, sanitizeConfig({ ...config, ...value })); }
+function configure(value) {
+  const next = sanitizeConfig({ ...config, ...value });
+  if (!available(next.stick)) {
+    next.stick = config.stick;
+    notice('该款式尚未解锁，已保留当前烟支');
+  }
+  if (lit.value && next.stick !== config.stick) void finish();
+  Object.assign(config, next);
+}
 
 async function enableMic() {
   if (!requirePlayer()) return;
@@ -365,6 +396,10 @@ function roundNonce() {
 
 function ignite() {
   if (!requirePlayer() || lit.value) return;
+  if (!available(config.stick)) {
+    showStickPicker();
+    return;
+  }
   sound?.resume().catch(() => {});
   lit.value = true;
   progress.value = 0;
@@ -373,14 +408,28 @@ function ignite() {
   rememberChoice('sticks', config.stick);
   rememberChoice('scenes', config.scene);
   const owner = user.value.id;
-  round = {
+  const started = {
     owner,
-    receipt: offline.value ? Promise.resolve(null) : api('/rounds/start', { method: 'POST', body: { nonce: roundNonce() } })
+    receipt: offline.value ? Promise.resolve(null) : api('/rounds/start', { method: 'POST', body: { nonce: roundNonce(), stick: config.stick } })
       .then(receipt => ({ ...receipt, receivedAt: performance.now() })).catch(error => {
+        if (round !== started) return null;
+        if (error.status === 403 || error.status === 401) {
+          round = null;
+          lit.value = false;
+          cancelHold();
+          closeExhale();
+          resetStick();
+          config.stick = DEFAULT_STICK.id;
+          showStickPicker();
+          notice(error.message);
+          void refreshAccount();
+          return null;
+        }
         notice(error.status === 429 ? error.message : '本根进入练习状态');
         return null;
       })
   };
+  round = started;
   pushEffect('ignite', { power: 0.85 });
   stage?.setBurn({ lit: true, progress: 0, charging: 0, ash: 0, burning: false });
 }
@@ -408,7 +457,7 @@ function startInhale(source, now, limit = maxInhaleMs) {
 
 function advanceInhale(now) {
   const duration = Math.min(inhale.limit, Math.max(inhale.duration, now - inhale.start));
-  burnPaper((duration - inhale.duration) / 24500);
+  burnPaper(inhaleBurn(duration - inhale.duration, currentStick.value.tarMg));
   inhale.duration = duration;
   inhaleMs.value = duration;
 }
@@ -473,8 +522,10 @@ function resetStick() {
   stage?.setBurn({ lit: false, progress: 0, charging: 0, ash: 0, burning: false });
 }
 
-async function finish(outcome) {
+async function finish() {
   if (!round) return;
+  // Switching during the final exhale still counts if the paper has run out.
+  const outcome = spent.value ? 'burned' : 'extinguished';
   const completed = round;
   const breathCount = draws.value;
   round = null;
@@ -490,7 +541,14 @@ async function finish(outcome) {
   if (user.value?.id !== completed.owner) return;
   try {
     const result = await api('/rounds/finish', { method: 'POST', body: { id: receipt.id, draws: breathCount, outcome } });
-    if (result.user?.id === user.value?.id && result.user.total >= user.value.total) loadAccount(result.user);
+    if (result.user?.id !== user.value?.id || result.user.total < user.value.total) return;
+    const before = STICKS.filter(stick => !available(stick.id));
+    loadAccount(result.user);
+    const opened = before.filter(stick => available(stick.id));
+    if (opened.length) {
+      const names = opened.slice(0, 2).map(stick => stick.name).join('、');
+      notice(`已解锁「${names}」${opened.length > 2 ? '等 ' + opened.length + ' 款' : ''}，可在烟盒中选择`);
+    }
     if (result.counted) {
       flash.value = true;
       clearTimeout(flashTimer);
@@ -575,7 +633,7 @@ function onGesture(event, source = 'canvas') {
 }
 
 function tick(now) {
-  const elapsed = lastTick ? Math.min(120, now - lastTick) : 0;
+  const elapsed = lastTick && lit.value ? Math.min(120, now - lastTick) : 0;
   lastTick = now;
   if (exhale) {
     exhaleMs.value = Math.max(0, exhale.until - now);
@@ -593,7 +651,7 @@ function tick(now) {
     }
   }
   if (lit.value && round && !panel.value && !pickingStick.value && !document.hidden && !replaying.value) {
-    burnPaper(elapsed / 150000);
+    burnPaper(passiveBurn(elapsed));
     if (inhale) {
       advanceInhale(now);
       if (inhale.duration >= inhale.limit) {
@@ -601,7 +659,7 @@ function tick(now) {
         endInhale(now);
       }
     }
-    if (spent.value && !inhale && !exhale) void finish('burned');
+    if (spent.value && !inhale && !exhale) void finish();
   }
   if (challenge.value && !challenge.value.done && now % 500 < elapsed) challengeAction('tick');
   if (recording.value && now - recordingStart > 30000) toggleRecording();
@@ -676,8 +734,8 @@ async function openWork(id) {
     const response = await api('/works/' + encodeURIComponent(id));
     if (response.work) {
       const item = response.work;
-      loadWork({ ...item, config: item.config ?? item.payload?.config, events: item.replay?.events ?? item.replay ?? item.payload?.events });
       notice('已打开分享作品');
+      loadWork({ ...item, config: item.config ?? item.payload?.config, events: item.replay?.events ?? item.replay ?? item.payload?.events });
     }
   } catch (error) { notice(error.message); }
 }
@@ -756,16 +814,23 @@ function keyUp(event) {
 }
 
 function markOffline() { offline.value = true; }
-function markOnline() { refreshAccount(); toPresence(); }
+async function markOnline() {
+  stage?.setStick(currentStick.value);
+  await refreshAccount();
+  await toPresence();
+}
 function onVisibility() {
-  if (!document.hidden) return;
+  if (!document.hidden) {
+    if (presenceDay !== beijingDay()) void toPresence();
+    return;
+  }
   cancelHold();
   closeExhale();
   if (micOn.value) disableMic();
 }
 
 onMounted(async () => {
-  stage = createStage(canvas.value, { onGesture });
+  stage = createStage(canvas.value, { onGesture, initialStick: currentStick.value });
   sound = createAudio();
   breath = createBreathMonitor({
     onLevel(level) { micLevel.value = Number.isFinite(level) ? level : 0; },
@@ -778,7 +843,6 @@ onMounted(async () => {
     onError() { disableMic(); notice('麦克风暂不可用，可以继续触屏'); }
   });
   stage.setConfig({ ...config });
-  stage.setStick(currentStick.value);
   sound.setConfig({ ...config });
   burnFrame = requestAnimationFrame(tick);
   addEventListener('keydown', keyDown);
@@ -788,7 +852,11 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', onVisibility);
   await refreshAccount({ initial: true });
   await toPresence();
-  presenceTimer = setInterval(toPresence, 20000);
+  // A transient /me failure may not produce a browser "online" event.
+  presenceTimer = setInterval(() => {
+    if (offline.value && navigator.onLine && !document.hidden) void markOnline();
+    else void toPresence();
+  }, 20000);
   const locationUrl = new URL(location.href);
   const params = locationUrl.searchParams;
   const fragment = new URLSearchParams(locationUrl.hash.slice(1));
@@ -841,13 +909,19 @@ onBeforeUnmount(() => {
     </header>
 
     <main>
-      <StickPicker v-if="pickingStick" :sticks="STICKS" :initial-id="config.stick" :busy="loading" @select="selectStick" />
+      <StickPicker v-if="pickingStick" :sticks="STICKS" :initial-id="config.stick" :busy="loading"
+                   :completed="completedCount" :active-days="activeDays" :completed-today="user?.completedToday"
+                   :signed-in="ready" :offline="offline"
+                   @login="requirePlayer()" @select="selectStick" />
 
       <section v-show="!pickingStick" class="workbench-stage" aria-label="烟雾工作台" @touchend="onStageTouchEnd">
         <div class="stage-frame" :class="{illuminated: lit}">
           <canvas ref="canvas" class="smoke-canvas" role="button" aria-label="烟支" aria-describedby="stage-hint" tabindex="0" @contextmenu.prevent></canvas>
           <div class="stage-overlay">
-            <div class="stage-identity stage-text"><span>{{ currentStick.series }}</span><h1>{{ currentStick.name }}</h1></div>
+            <div class="stage-identity stage-text">
+              <span>{{ currentStick.name === currentStick.brand ? currentStick.region : currentStick.brand }}</span><small>{{ currentStick.tarMg }} mg</small>
+              <h1 :style="{ color: currentStick.rarity.color }">{{ currentStick.name }}</h1>
+            </div>
             <div class="stage-stats" :class="{flash}">
               <span>今日<strong>{{ user?.today || 0 }}</strong></span><span>累计<strong>{{ user?.total || 0 }}</strong></span><b v-if="flash" class="count-pop">+1</b>
             </div>
@@ -910,7 +984,7 @@ onBeforeUnmount(() => {
               <button type="button" @click="choosePanel('rooms')">联机房间</button>
               <button type="button" @click="enableMic">{{ micOn ? '关闭麦克风' : '麦克风模式' }}</button>
               <button type="button" @click="toggleRecording(true)">{{ recording ? '结束录制' : '开始录制' }}</button>
-              <button v-if="lit" type="button" @click="finish('extinguished'); close()">熄灭当前烟支</button>
+              <button v-if="lit" type="button" @click="finish(); close()">熄灭当前烟支</button>
             </div>
             <label v-if="micOn" class="mic-meter">拾音电平 <meter min="0" max="1" :value="micLevel"></meter></label>
             <p class="online-caption">{{ offline ? '离线练习' : online === null ? '在线人数暂不可用' : `${online} 人在线` }}</p>

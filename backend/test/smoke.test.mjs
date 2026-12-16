@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { openDatabase } from '../local.mjs';
 import { handleSmokeApi } from '../smoke.mjs';
+import { REGIONAL } from '../../shared/smoke-regional.mjs';
+import { DAILY_STICKS } from '../../shared/smoke-unlocks.mjs';
 
 const origin = 'https://smoke.example.test';
 const password = 'a-test-password';
@@ -35,6 +39,27 @@ function setup(t) {
   }
   return { call, makeUser, advance: ms => { now += ms; } };
 }
+
+test('progress migrations inherit old totals and recorded days only once', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const migrate = name => db.exec(readFileSync(new URL(`../../drizzle/${name}.sql`, import.meta.url), 'utf8'));
+  migrate('0001_smoke');
+  db.exec(`INSERT INTO smoke_accounts (id, username, password_salt, password_hash, total, created_at)
+    VALUES ('first', 'first', 'salt', 'hash', 35, 0), ('second', 'second', 'salt', 'hash', 0, 0)`);
+  db.exec(`INSERT INTO smoke_daily (user_id, day, count) VALUES ('first', '2026-01-01', 30), ('first', '2026-12-12', 5)`);
+  migrate('0002_smoke_progress');
+  migrate('0003_smoke_active_days');
+  db.exec('UPDATE smoke_accounts SET total = total + 1');
+  db.exec(`INSERT INTO smoke_daily (user_id, day, count) VALUES ('first', '2026-12-13', 1)`);
+  const days = db.prepare('SELECT has_completion FROM smoke_daily ORDER BY day').all();
+  assert.deepEqual(days.map(row => row.has_completion), [1, 1, 0]);
+  const rows = db.prepare('SELECT total, completed FROM smoke_accounts ORDER BY id').all();
+  assert.deepEqual(rows.map(row => [row.total, row.completed]), [[36, 35], [1, 0]]);
+  for (const bad of [-1, 2.5]) {
+    assert.throws(() => db.prepare('UPDATE smoke_accounts SET completed = ?').run(bad), /CHECK constraint failed/);
+  }
+});
 
 test('accounts and public nicknames are normalized and unique, with first-use profile and persistent login', async t => {
   const { call, makeUser } = setup(t);
@@ -73,6 +98,9 @@ test('rounds are bound to the signed-in player and counted once on the Beijing c
   assert.notEqual(second.id, first.id);
   const same = await Promise.all([end(first.id), end(first.id)]);
   assert.deepEqual(same.map(result => result.data.user.total), [1, 1]);
+  assert.equal(same[0].data.user.completed, 0);
+  assert.equal(same[0].data.user.activeDays, 0);
+  assert.equal(same[0].data.user.completedToday, false);
   assert.equal(same[0].data.user.today, 1);
   assert.deepEqual((await begin(firstNonce)).data, first);
   advance(5000);
@@ -86,6 +114,166 @@ test('rounds are bound to the signed-in player and counted once on the Beijing c
   const { entries, rank } = (await call('leaderboard', { cookie: alice.cookie })).data;
   assert.deepEqual(entries, [{ rank: 1, userId: alice.data.user.id, nickname: '熄灯之后', total: 2, today: 1 }]);
   assert.equal(rank, 1);
+});
+
+test('new accounts can start 双喜, 蓝七 and only ordinary regional styles', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const { cookie } = await makeUser('starter', '初来乍到');
+  const begin = stick => call('rounds/start', { cookie, body: { nonce: randomUUID(), stick } });
+  assert.equal((await begin('shuangxi')).status, 200);
+  assert.equal((await begin('tideline')).status, 200);
+  assert.ok(REGIONAL.some(s => s.tier === 0));
+  for (const { id, tier } of REGIONAL) {
+    assert.equal((await begin(id)).status, tier === 0 ? 200 : 403, id);
+    advance(1000); // Exercise the full catalogue without testing the per-minute request limit.
+  }
+  for (const id of ['shuangxi-1', 'tideline-1', 'yuxi']) assert.equal((await begin(id)).status, 403, id);
+  const { data: { user } } = await call('me', { cookie });
+  assert.equal(user.completed, 0);
+  assert.equal(user.activeDays, 0);
+});
+
+test('only valid burned rounds grant progress, once per round, regardless of preferences', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const { cookie, data } = await makeUser('progress', '守望灯火');
+  assert.equal(data.user.completed, 0);
+  assert.equal(data.user.activeDays, 0);
+  assert.equal(data.user.completedToday, false);
+  const begin = (stick, nonce = randomUUID()) => call('rounds/start', { cookie, body: { nonce, stick } });
+  const end = (id, outcome = 'burned', draws = 1) => call('rounds/finish', { cookie, body: { id, outcome, draws } });
+  const config = { stick: 'nanjing', scene: 'rain' };
+  const forged = await call('preferences', { cookie, body: {
+    config, completed: 50, activeDays: 30, completedToday: true, records: { played: 50, completed: 50, activeDays: 30 }
+  } });
+  assert.equal(forged.status, 200);
+  assert.deepEqual(forged.data.user.preferences.config, config);
+  assert.equal(forged.data.user.completed, 0);
+  assert.equal(forged.data.user.activeDays, 0);
+  assert.equal(forged.data.user.completedToday, false);
+  assert.equal((await begin('nanjing')).status, 403);
+  assert.equal((await begin('yuxi')).status, 403);
+  for (const bad of ['missing', 'constructor', '', null, ['shuangxi']]) assert.equal((await begin(bad)).status, 400);
+
+  const early = await begin('shuangxi');
+  advance(1199);
+  assert.equal((await end(early.data.id)).data.counted, false);
+  const empty = await begin('shuangxi');
+  advance(1200);
+  assert.equal((await end(empty.data.id, 'burned', 0)).data.counted, false);
+  const legacy = await begin();
+  assert.equal(legacy.status, 200);
+  advance(1200);
+  assert.equal((await end(legacy.data.id, 'extinguished')).data.counted, true);
+  assert.equal((await end(legacy.data.id)).data.user.completed, 0);
+  assert.equal((await begin('shuangxi-1')).status, 403);
+
+  const nonce = randomUUID();
+  const first = await begin('shuangxi', nonce);
+  assert.equal((await begin('yuxi', nonce)).status, 403);
+  advance(1200);
+  const responses = await Promise.all([end(first.data.id), end(first.data.id)]);
+  for (const { data: { user, counted } } of responses) {
+    assert.equal(counted, true);
+    assert.equal(user.completed, 1);
+    assert.equal(user.activeDays, 1);
+    assert.equal(user.completedToday, true);
+    assert.equal(user.total, 2);
+    assert.equal(user.today, 2);
+  }
+  assert.equal((await call('me', { cookie })).data.user.completed, 1);
+  assert.equal((await call('login', { body: { username: 'progress', password } })).data.user.completed, 1);
+});
+
+test('starting with 蓝七, one day can unlock four count milestones but only one daily reward', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const { cookie } = await makeUser('levels', '追风逐月');
+  const begin = stick => call('rounds/start', { cookie, body: { nonce: randomUUID(), stick } });
+  const tiers = [[10, 'yuxi'], [20, 'liqun'], [35, 'zhonghua'], [50, 'huanghelou']];
+  let current = 'tideline';
+  let completed = 0;
+  for (const [index, [threshold, next]] of tiers.entries()) {
+    const rewards = [next, ...REGIONAL.filter(s => s.tier === index + 1 && !s.day).map(s => s.id)];
+    while (completed < threshold) {
+      if (completed === threshold - 1) {
+        for (const id of rewards) assert.equal((await begin(id)).status, 403, id);
+      }
+      const round = await begin(current);
+      assert.equal(round.status, 200);
+      advance(30_000);
+      const body = { id: round.data.id, draws: 12, outcome: 'burned' };
+      const finished = await call('rounds/finish', { cookie, body });
+      completed++;
+      assert.equal(finished.data.user.completed, completed);
+      assert.equal(finished.data.user.activeDays, 1);
+    }
+    for (const id of rewards) assert.equal((await begin(id)).status, 200, id);
+    current = next;
+  }
+  assert.equal((await begin('shuangxi-1')).status, 200);
+  for (const id of ['tideline-1', 'hetianxia', 'nanjing', 'chongcao']) assert.equal((await begin(id)).status, 403);
+});
+
+test('a completed day uses the Beijing finish date and survives later extinguishes and duplicate receipts', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const { cookie } = await makeUser('midnight', '午夜钟声');
+  const begin = async () => (await call('rounds/start', { cookie, body: { nonce: randomUUID() } })).data.id;
+  const end = async (id, outcome = 'burned') =>
+    (await call('rounds/finish', { cookie, body: { id, draws: 1, outcome } })).data.user;
+  const first = await begin();
+  advance(2000);
+  assert.equal((await end(first)).activeDays, 1);
+  const second = await begin();
+  advance(2000);
+  assert.equal((await end(second, 'extinguished')).completedToday, true);
+  const crossing = await begin();
+  advance(3000); // Midnight in Beijing.
+  const retry = await end(first);
+  assert.equal(retry.completedToday, false);
+  assert.equal(retry.activeDays, 1);
+  const after = await end(crossing);
+  assert.equal(after.completedToday, true);
+  assert.equal(after.activeDays, 2);
+  assert.equal(after.completed, 2);
+  assert.equal(after.total, 3);
+});
+
+test('each distinct active date opens the next daily reward despite gaps, capped at 30', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const username = 'daily';
+  let { cookie } = await makeUser(username, '积日成月');
+  const begin = stick => call('rounds/start', { cookie, body: { nonce: randomUUID(), stick } });
+  const dayMs = 24 * 60 * 60 * 1000;
+  assert.deepEqual(DAILY_STICKS.map(({ id }) => id), [
+    'shuangxi-1', 'tideline-1', 'yuxi-1', 'liqun-1', 'zhonghua-1', 'huanghelou-1',
+    'shuangxi-2', 'hetianxia-1', 'nanjing-1', 'chongcao-1', 'tideline-2', 'yuxi-2',
+    'liqun-2', 'huanghelou-2', 'shuangxi-3', 'zhonghua-2', 'hetianxia-2', 'nanjing-2',
+    'chongcao-2', 'tideline-3', 'yuxi-3', 'liqun-3', 'zhonghua-3', 'huanghelou-3',
+    'hetianxia-3', 'hetianxia', 'nanjing-3', 'nanjing', 'chongcao-3', 'chongcao',
+  ]);
+  for (let day = 1; day <= 31; day++) {
+    if (day === 2) {
+      advance(31 * dayMs); // First completion is now outside the history chart and the old session has expired.
+      const login = await call('login', { body: { username, password } });
+      cookie = login.cookie;
+      assert.equal(login.data.user.activeDays, 1);
+      assert.equal(login.data.user.completedToday, false);
+      assert.deepEqual(login.data.user.history, []);
+      assert.equal((await begin('shuangxi-1')).status, 200);
+    }
+    const reward = DAILY_STICKS[day - 1]?.id;
+    if (reward) assert.equal((await begin(reward)).status, 403);
+    const round = await begin('shuangxi');
+    advance(2000);
+    const body = { id: round.data.id, draws: 1, outcome: 'burned' };
+    const { data: { user } } = await call('rounds/finish', { cookie, body });
+    assert.equal(user.activeDays, Math.min(day, 30));
+    assert.equal(user.completedToday, true);
+    assert.equal(user.completed, day);
+    if (reward) assert.equal((await begin(reward)).status, 200);
+    if (day < 31) advance(dayMs - 2000);
+  }
+  assert.equal((await begin('chongcao')).status, 200);
+  assert.equal((await begin('zhonghua')).status, 403);
 });
 
 test('works preserve replay privacy, favorite identity, and source ancestry', async t => {

@@ -1,4 +1,4 @@
-import { sanitizeConfig } from './catalog.mjs';
+import { STICKS, sanitizeConfig } from './catalog.mjs';
 
 const workStorageKey = 'smoke-workshop-works-v1';
 const actionTypes = new Set(['ignite', 'puff', 'ring', 'ash', 'draw', 'drag', 'snuff', 'burn', 'new-stick']);
@@ -198,7 +198,16 @@ export const ACHIEVEMENTS = Object.freeze([
   { id: 'ring', icon: '◌', name: '圆满一下', detail: '吐出第一枚烟圈', test: r => (r.rings ?? 0) >= 1 },
   { id: 'ash', icon: '✣', name: '落灰成星', detail: '弹出十次烟灰', test: r => (r.ashes ?? 0) >= 10 },
   { id: 'scenes', icon: '◒', name: '四处看风', detail: '体验四个不同场景', test: r => (r.scenes?.length ?? 0) >= 4 },
-  { id: 'wardrobe', icon: '▨', name: '外观收藏家', detail: '体验八种不同外观', test: r => (r.sticks?.length ?? 0) >= 8 },
+  {
+    id: 'wardrobe', icon: '▨', name: '外观收藏家', detail: '体验五种不同款式',
+    // Preserve the original achievement for players with eight legacy styles.
+    test: r => {
+      const collected = new Set(Array.isArray(r.sticks) ? r.sticks : []);
+      const owned = STICKS.filter(stick => collected.has(stick.id));
+      const legacyCount = collected.size - owned.length + Number(collected.has('tideline'));
+      return legacyCount >= 8 || owned.length >= 5;
+    },
+  },
   { id: 'challenge', icon: '◇', name: '雾中见招', detail: '完成一次有成绩的挑战', test: r => Object.values(r.best ?? {}).some(score => score > 0) },
   { id: 'secret', icon: '✧', name: '极光来信', detail: '发现隐藏彩蛋', test: r => r.secret === true }
 ]);

@@ -79,6 +79,7 @@ a { color: inherit; }
 .stage-overlay { position: absolute; inset: 21px 24px auto; display: flex; gap: 12px; justify-content: space-between; align-items: start; pointer-events: none; }
 .stage-identity { text-shadow: 0 2px 18px #08120e; }
 .stage-identity span { color: #b9cebd; font-size: .66rem; letter-spacing: .23em; }
+.stage-identity small { margin-inline-start: 6px; color: var(--amber); font-size: .7rem; white-space: nowrap; }
 .stage-identity h1 { margin: 4px 0 0; color: #f3f4e7; font-size: clamp(1.45rem, 3vw, 2.15rem); font-weight: 760; line-height: 1.16; letter-spacing: .11em; }
 .stage-stats { position: relative; display: flex; flex-shrink: 0; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid #73958166; border-radius: 10px; background: #0d1715b8; font-variant-numeric: tabular-nums; }
 .stage-stats > span { display: flex; align-items: center; gap: 5px; color: #c4d4c8; font-size: .69rem; }
@@ -210,6 +211,12 @@ input[type='color'] { width: 100%; min-height: 29px; padding: 3px; border: 1px s
     .stage-open .dock-button { min-height: 44px; }
     .stage-open .smoke-footer { padding-block: 5px; }
   }
+}
+
+@media (max-width: 640px) {
+  /* Leave the footer links and transient messages clear of the fixed picker action. */
+  :root:not(.smoke-stage-active) body { padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+  :root:not(.smoke-stage-active) .smoke-toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

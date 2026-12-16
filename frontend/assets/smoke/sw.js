@@ -28,6 +28,16 @@ self.addEventListener('fetch', event => {
       catch { return (await caches.match(shell, { cacheName })) || Response.error(); }
     })());
   } else if (url.pathname.startsWith('/assets/')) {
-    event.respondWith((async () => (await caches.match(request, { cacheName })) || fetch(request))());
+    event.respondWith((async () => {
+      const cached = await caches.match(request, { cacheName });
+      if (cached) return cached;
+      const response = await fetch(request);
+      // A pack may first be selected long after the initial shell was cached.
+      if (response.status === 200 && /^\/assets\/(closed|stick|thumb)-[\w-]+\.webp$/.test(url.pathname) && !url.search) {
+        const copy = response.clone();
+        event.waitUntil(caches.open(cacheName).then(cache => cache.put(request, copy)).catch(() => {}));
+      }
+      return response;
+    })());
   }
 });

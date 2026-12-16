@@ -1,4 +1,4 @@
-import { ASH_STYLES, DEFAULT_CONFIG, STICKS, sanitizeConfig } from './catalog.mjs';
+import { ASH_STYLES, DEFAULT_CONFIG, DEFAULT_STICK, STICKS, sanitizeConfig } from './catalog.mjs';
 
 const TAU = Math.PI * 2;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -642,13 +642,13 @@ function paintStick(ctx, geometry, stick, image, burn, seconds, reducedMotion) {
   }
 }
 
-export function createStage(canvas, { onGesture } = {}) {
+export function createStage(canvas, { onGesture, initialStick } = {}) {
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw new Error('Canvas 2D unavailable');
   const background = document.createElement('canvas');
   const back = background.getContext('2d', { alpha: false });
   let config = sanitizeConfig(DEFAULT_CONFIG);
-  let stick = STICKS[0];
+  let stick = DEFAULT_STICK;
   let stickArtwork = null;
   let burn = { lit: false, burning: false, progress: 0, charging: 0, ash: 0 };
   let progress = 0, charging = 0, ashGap = 0, inhale = 0;
@@ -734,7 +734,10 @@ export function createStage(canvas, { onGesture } = {}) {
       artwork.image = image;
       if (stickArtwork === artwork) needsDraw = true;
     };
-    source.onerror = releaseSource;
+    source.onerror = () => {
+      releaseSource();
+      artworks.delete(url);
+    };
     source.decoding = 'async';
     source.src = url;
     return artwork;
@@ -1127,7 +1130,7 @@ export function createStage(canvas, { onGesture } = {}) {
 
   function setStick(value) {
     const id = value && typeof value === 'object' ? value.id : value;
-    const next = STICKS.find((item) => item.id === id) || STICKS[0];
+    const next = STICKS.find((item) => item.id === id) || DEFAULT_STICK;
     if (stick !== next) needsDraw = true;
     stick = next;
     stickArtwork = loadStickArtwork(next.art);
@@ -1288,7 +1291,7 @@ export function createStage(canvas, { onGesture } = {}) {
   globalThis.addEventListener('blur', cancelPointer);
   const scroll = () => refreshMousePoint();
   globalThis.addEventListener('scroll', scroll, { capture: true, passive: true });
-  setStick(stick);
+  setStick(initialStick ?? stick);
   fit();
   draw(0);
   visibility();
