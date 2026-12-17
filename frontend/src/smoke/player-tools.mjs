@@ -192,20 +192,34 @@ export function challengeStep(state, { type, data = {}, now = performance.now() 
   return { ...state, progress, attempts, score, combo, feedback, done };
 }
 
+// Include retired regional IDs only for collection history, never in the active picker.
+const collectionIds = new Set([
+  ...STICKS.map(stick => stick.id),
+  'fj-ya', 'bj-eight', 'bj-five', 'bj-blue', 'tj-red', 'tj-open', 'he-green',
+  'he-soft', 'ln-red', 'ln-blue', 'jl-red', 'jl-soft', 'jl-seven', 'hl-style',
+  'hl-lao', 'js-star', 'zj-long', 'ah-wan', 'ah-one', 'jx-gold', 'jx-dian',
+  'sd-hong', 'sd-yue', 'sd-xin', 'ha-di', 'ha-man', 'hb-blue', 'hn-fu',
+  'gd-hard', 'gd-soft', 'gx-cloud', 'hi-red', 'hi-king', 'sc-blue', 'sc-era',
+  'cq-gold', 'gz-long', 'gz-best', 'gz-classic', 'yn-purple', 'yn-tower', 'yn-river',
+  'xz-snow', 'sn-monkey', 'sn-good', 'gs-best', 'gs-ji', 'qh-lake', 'qh-salt',
+  'qh-shore', 'nx-hill', 'nx-sand', 'xj-blue', 'xj-red', 'hk-classic', 'mo-gold',
+  'tw-blue', 'mo-lotus', 'xz-blue', 'mo-port',
+]);
+
 export const ACHIEVEMENTS = Object.freeze([
-  { id: 'first', icon: '✦', name: '第一缕雾', detail: '完成一根虚拟烟', test: (r, u) => Math.max(r.played ?? 0, u.total ?? 0) >= 1 },
-  { id: 'ten', icon: '◈', name: '夜色常客', detail: '累计完成十根', test: (r, u) => Math.max(r.played ?? 0, u.total ?? 0) >= 10 },
+  { id: 'first', icon: '✦', name: '第一缕雾', detail: '完成一根虚拟烟', test: (_, u) => u.completed >= 1 },
+  { id: 'ten', icon: '◈', name: '夜色常客', detail: '累计完成十根', test: (_, u) => u.completed >= 10 },
   { id: 'ring', icon: '◌', name: '圆满一下', detail: '吐出第一枚烟圈', test: r => (r.rings ?? 0) >= 1 },
   { id: 'ash', icon: '✣', name: '落灰成星', detail: '弹出十次烟灰', test: r => (r.ashes ?? 0) >= 10 },
   { id: 'scenes', icon: '◒', name: '四处看风', detail: '体验四个不同场景', test: r => (r.scenes?.length ?? 0) >= 4 },
   {
     id: 'wardrobe', icon: '▨', name: '外观收藏家', detail: '体验五种不同款式',
-    // Preserve the original achievement for players with eight legacy styles.
+    // Retired regional designs still count towards previously earned collections.
     test: r => {
       const collected = new Set(Array.isArray(r.sticks) ? r.sticks : []);
-      const owned = STICKS.filter(stick => collected.has(stick.id));
-      const legacyCount = collected.size - owned.length + Number(collected.has('tideline'));
-      return legacyCount >= 8 || owned.length >= 5;
+      const regionalCount = [...collected].filter(id => collectionIds.has(id)).length;
+      const legacyCount = collected.size - regionalCount + Number(collected.has('tideline'));
+      return legacyCount >= 8 || regionalCount >= 5;
     },
   },
   { id: 'challenge', icon: '◇', name: '雾中见招', detail: '完成一次有成绩的挑战', test: r => Object.values(r.best ?? {}).some(score => score > 0) },
@@ -229,7 +243,7 @@ export function mergeWorkshopRecords(first = {}, second = {}) {
     best[key] = Math.max(0, Math.trunc(Number(first.best?.[key])) || 0, Math.trunc(Number(second.best?.[key])) || 0);
   }
   return {
-    played: number('played'), draws: number('draws'), rings: number('rings'), ashes: number('ashes'),
+    draws: number('draws'), rings: number('rings'), ashes: number('ashes'),
     scenes: union('scenes'), sticks: union('sticks'), best, secret: first.secret === true || second.secret === true
   };
 }

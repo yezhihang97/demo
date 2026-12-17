@@ -539,7 +539,7 @@ function loadMoreWorks() {
           </li>
         </ul>
         <div class="ws-section-heading"><h3>外观收藏</h3><span>活跃 {{ profileStats.activeDays ?? 0 }}/30 天 · 完成 {{ profileStats.completed ?? 0 }} 根</span></div>
-        <p class="ws-empty">每天首次完整体验记 1 个活跃日，按北京时间计算，间断不清零。每根都计入累计进度，提前熄灭和离线练习除外。</p>
+        <p class="ws-empty">每天首次在线完成整支记 1 个活跃日，按北京时间计算，间断不清零。中途换款、熄灭、退出或离线练习都不计入。</p>
         <div v-if="collectedSticks.length" class="ws-collection">
           <button v-for="stick in collectedSticks" :key="stick.id" class="ws-tag" type="button"
                   :style="{ color: stick.rarity.color }"

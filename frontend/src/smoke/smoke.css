@@ -123,7 +123,6 @@ input[type='color'] { width: 100%; min-height: 29px; padding: 3px; border: 1px s
 .mic-meter meter { width: 100%; }
 .online-caption { margin: 12px 0 0; color: var(--muted); font-size: .76rem; }
 .smoke-footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 15px 0 max(13px, env(safe-area-inset-bottom, 0px)); color: var(--muted); font-size: .72rem; }
-.smoke-footer a { text-underline-offset: 3px; }
 
 .smoke-backdrop { position: fixed; inset: 0; z-index: 20; background: #020805b8; display: grid; align-items: center; justify-items: center; padding: max(16px,env(safe-area-inset-top,0px)) 16px max(16px,env(safe-area-inset-bottom,0px)); }
 .smoke-dialog { width: min(100%, 600px); max-height: min(85vh, 775px); max-height: min(85dvh, 775px); overflow: auto; overscroll-behavior: contain; border: 1px solid #4c6d5c; border-radius: 19px; color: var(--text); background: #17241f; box-shadow: 0 18px 80px #000a; outline-offset: -3px; }
@@ -214,7 +213,10 @@ input[type='color'] { width: 100%; min-height: 29px; padding: 3px; border: 1px s
 }
 
 @media (max-width: 640px) {
-  /* Leave the footer links and transient messages clear of the fixed picker action. */
+  @media (max-height: 755px) {
+    .smoke-app:not(.stage-open) .smoke-header { min-height: 48px; }
+  }
+  /* Keep registration links and transient messages clear of the fixed picker action. */
   :root:not(.smoke-stage-active) body { padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
   :root:not(.smoke-stage-active) .smoke-toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
 }

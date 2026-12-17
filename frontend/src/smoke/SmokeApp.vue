@@ -23,7 +23,7 @@ function writeLocal(key, value) {
   try { localStorage.setItem(storage + key, JSON.stringify(value)); } catch { /* Browsing without storage remains playable. */ }
 }
 
-const blankRecords = () => ({ played: 0, draws: 0, rings: 0, ashes: 0, scenes: [], sticks: [], best: {}, secret: false });
+const blankRecords = () => ({ draws: 0, rings: 0, ashes: 0, scenes: [], sticks: [], best: {}, secret: false });
 const savedConfig = sanitizeConfig({ ...DEFAULT_CONFIG, reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches, ...readLocal('config', {}) });
 const config = reactive({ ...savedConfig, stick: DEFAULT_STICK.id });
 const records = reactive(blankRecords());
@@ -118,7 +118,7 @@ const breathTime = computed(() => {
   const total = exhaling.value ? exhale.duration : inhale?.limit ?? maxInhaleMs;
   return `${(current / 1000).toFixed(1)} / ${(total / 1000).toFixed(1)}`;
 });
-const progressPercent = computed(() => ((1 - progress.value) * 100).toFixed(1));
+const progressPercent = computed(() => spent.value ? '0.0' : Math.max(0.1, (1 - progress.value) * 100).toFixed(1));
 const meterPercent = computed(() => {
   if (exhaling.value) return exhaleMs.value / exhale.duration * 100;
   if (inhaleMs.value) return inhaleMs.value / inhale.limit * 100;
@@ -158,7 +158,7 @@ function loadAccount(data, restore = false) {
     const memory = readLocal(`records:${data.id}`, {});
     const synced = stored.records || {};
     const merged = { ...blankRecords(), ...memory, ...synced };
-    for (const key of ['played', 'draws', 'rings', 'ashes']) merged[key] = Math.max(Number(memory[key]) || 0, Number(synced[key]) || 0);
+    for (const key of ['draws', 'rings', 'ashes']) merged[key] = Math.max(Number(memory[key]) || 0, Number(synced[key]) || 0);
     for (const key of ['scenes', 'sticks']) {
       const collected = [memory[key], synced[key]].filter(Array.isArray).flat();
       merged[key] = [...new Set(collected)];
@@ -527,20 +527,22 @@ async function finish() {
   // Switching during the final exhale still counts if the paper has run out.
   const outcome = spent.value ? 'burned' : 'extinguished';
   const completed = round;
-  const breathCount = draws.value;
+  const breathCount = spent.value ? draws.value : 0;
   round = null;
   lit.value = false;
   cancelHold();
   closeExhale();
   if (outcome === 'extinguished') resetStick();
-  if (breathCount) records.played++;
   const receipt = await completed.receipt;
   if (!receipt?.id || user.value?.id !== completed.owner) return;
-  const wait = Math.max(0, 1240 - (performance.now() - receipt.receivedAt));
-  if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-  if (user.value?.id !== completed.owner) return;
+  if (outcome === 'burned') {
+    const wait = Math.max(0, 1240 - (performance.now() - receipt.receivedAt));
+    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+    if (user.value?.id !== completed.owner) return;
+  }
   try {
     const result = await api('/rounds/finish', { method: 'POST', body: { id: receipt.id, draws: breathCount, outcome } });
+    if (outcome !== 'burned' || !result.counted) return;
     if (result.user?.id !== user.value?.id || result.user.total < user.value.total) return;
     const before = STICKS.filter(stick => !available(stick.id));
     loadAccount(result.user);
@@ -549,11 +551,9 @@ async function finish() {
       const names = opened.slice(0, 2).map(stick => stick.name).join('、');
       notice(`已解锁「${names}」${opened.length > 2 ? '等 ' + opened.length + ' 款' : ''}，可在烟盒中选择`);
     }
-    if (result.counted) {
-      flash.value = true;
-      clearTimeout(flashTimer);
-      flashTimer = setTimeout(() => { flash.value = false; }, 1050);
-    }
+    flash.value = true;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { flash.value = false; }, 1050);
   } catch (error) { notice(error.message); }
 }
 
@@ -651,7 +651,7 @@ function tick(now) {
     }
   }
   if (lit.value && round && !panel.value && !pickingStick.value && !document.hidden && !replaying.value) {
-    burnPaper(passiveBurn(elapsed));
+    burnPaper(passiveBurn(elapsed, progress.value));
     if (inhale) {
       advanceInhale(now);
       if (inhale.duration >= inhale.limit) {
@@ -948,7 +948,7 @@ onBeforeUnmount(() => {
       </section>
     </main>
 
-    <footer class="smoke-footer"><span>虚拟互动作品</span><span v-if="offline">离线练习</span><a href="/">探知寻趣手记</a></footer>
+    <footer v-if="offline && !pickingStick" class="smoke-footer">离线练习</footer>
 
     <WorkshopPanels :panel="toolPanel" :api="api" :user="user" :config="config" :clip="clip" :parent-id="work?.id" :challenge="challenge" :challenge-key="challengeKey" :challenge-target="challengeTarget" :room-code="roomCode" :stats="user" :records="records" :live-event="liveEvent" :online="online" :recording="recording"
       @close="close" @open="choosePanel" @configure="configure" @load="loadWork" @launch-challenge="launchChallenge" @room-event="receiveRoomEvent" @notice="notice" @refresh="refreshAccount" @export-png="exportPng" @logout="logout" @record="toggleRecording(); close()" />

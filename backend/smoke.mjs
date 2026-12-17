@@ -176,14 +176,13 @@ function finishRound(db, userId, body, now) {
     if (!round) throw new HttpError(404, '找不到本次体验。');
     if (round.finished_at !== null) return Boolean(round.counted);
     const elapsed = now - round.started_at;
-    const counted = draws >= 1 && elapsed >= 1200 && elapsed <= roundAge;
+    // Close interrupted rounds too, so a retry cannot turn a discarded stick into a completion.
+    const counted = outcome === 'burned' && draws >= 1 && elapsed >= 1200 && elapsed <= roundAge;
     db.run('UPDATE smoke_rounds SET finished_at = ?, counted = ? WHERE id = ?', now, Number(counted), id);
     if (counted) {
-      const burned = Number(outcome === 'burned');
-      db.run('UPDATE smoke_accounts SET total = total + 1, completed = completed + ? WHERE id = ?', burned, userId);
-      db.run(`INSERT INTO smoke_daily (user_id, day, count, has_completion) VALUES (?, ?, 1, ?)
-        ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1,
-        has_completion = MAX(has_completion, excluded.has_completion)`, userId, dayInBeijing(now), burned);
+      db.run('UPDATE smoke_accounts SET total = total + 1, completed = completed + 1 WHERE id = ?', userId);
+      db.run(`INSERT INTO smoke_daily (user_id, day, count, has_completion) VALUES (?, ?, 1, 1)
+        ON CONFLICT(user_id, day) DO UPDATE SET count = count + 1, has_completion = 1`, userId, dayInBeijing(now));
     }
     return counted;
   });

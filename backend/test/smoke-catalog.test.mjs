@@ -9,7 +9,8 @@ import { achievementList } from '../../frontend/src/smoke/player-tools.mjs';
 const originals = STICKS.filter(s => s.id === s.family);
 
 test('the original nine collection keys keep their order alongside the regional styles', () => {
-  assert.equal(STICKS.length, 118);
+  assert.equal(STICKS.length, 65);
+  assert.deepEqual(RARITIES.map(tier => STICKS.filter(s => s.rarity === tier).length), [18, 19, 10, 10, 8]);
   assert.equal(STICKS.length, 9 + REGIONAL.length);
   assert.equal(new Set(STICKS.map(s => s.id)).size, STICKS.length);
   assert.deepEqual(STICKS.slice(0, 9), originals);
@@ -21,22 +22,49 @@ test('the original nine collection keys keep their order alongside the regional 
   assert.deepEqual(new Set(STICKS.slice(9).map(s => s.id)), new Set(REGIONAL.map(s => s.id)));
 });
 
-test('each of 34 regions has three to five styles, including the five Fujian wolves and a single Shanghai 中华', () => {
+test('regional filters match active styles, including five Fujian wolves and a single Shanghai 中华', () => {
   const regions = new Set(STICKS.map(s => s.region));
   assert.deepEqual(regions, new Set([
     '北京', '上海', '天津', '重庆', '河北', '山西', '辽宁', '吉林', '黑龙江', '江苏', '浙江', '安徽',
-    '福建', '江西', '山东', '河南', '湖北', '湖南', '广东', '海南', '四川', '贵州', '云南', '陕西',
-    '甘肃', '青海', '台湾', '内蒙古', '广西', '西藏', '宁夏', '新疆', '香港', '澳门',
+    '福建', '江西', '山东', '河南', '湖北', '湖南', '广东', '海南', '四川', '云南', '陕西',
+    '甘肃', '台湾', '内蒙古', '广西', '西藏', '宁夏', '新疆', '香港',
   ]));
   for (const region of regions) {
     const styles = STICKS.filter(s => s.region === region);
-    assert.ok(styles.length >= 3 && styles.length <= 5, region);
     assert.equal(new Set(styles.map(s => s.name)).size, styles.length, region);
   }
-  const fujian = STICKS.filter(s => s.region === '福建');
-  assert.ok(fujian.every(s => s.brand === '七匹狼'));
-  assert.deepEqual(new Set(fujian.map(s => s.name)), new Set(['蓝七', '软红', '灰狼', '纯雅', '纯境']));
+  const wolves = STICKS.filter(s => s.region === '福建' && s.brand === '七匹狼');
+  assert.deepEqual(new Set(wolves.map(s => s.name)), new Set(['蓝七', '软红', '灰狼', '纯境', '锋芒']));
   assert.deepEqual(STICKS.filter(s => s.region === '上海' && s.brand === '中华').map(s => s.id), ['zhonghua']);
+});
+
+test('refreshed starter styles keep their original collection keys and unique names', () => {
+  assert.equal(STICKS.some(s => ['红牡丹', '招财猫', '蓝阿里山'].includes(s.name)), false);
+  for (const [id, name, region, brand, tarMg] of [
+    ['sd-bai', '白将', '山东', '泰山', 11],
+    ['sh-peony', '牡丹', '上海', '牡丹', 11],
+    ['hn-baisha', '白沙', '湖南', '白沙', 11],
+    ['fj-red', '软红', '福建', '七匹狼', 10],
+    ['fj-grey', '灰狼', '福建', '七匹狼', 11],
+    ['jx-qingci', '青瓷', '江西', '金圣', 8],
+    ['gd-1906', '1906', '广东', '双喜', 10],
+    ['zj-white', '白利', '浙江', '利群', 11],
+    ['js-xuan', '煊赫门', '江苏', '南京', 8],
+    ['sn-luck', '好猫', '陕西', '好猫', 11],
+    ['fj-bridge', '金桥', '福建', '金桥', 11],
+    ['tw-cherry', '阿里山', '台湾', '阿里山', 8],
+    ['fj-jing', '纯境', '福建', '七匹狼', 8],
+    ['ha-lu', '乐途', '河南', '黄金叶', 10],
+    ['fj-feng', '锋芒', '福建', '七匹狼', 8],
+    ['jx-teng', '滕王阁', '江西', '金圣', 8],
+  ]) {
+    const matches = STICKS.filter(s => s.name === name);
+    assert.equal(matches.length, 1, name);
+    const style = matches[0];
+    assert.deepEqual([style.id, style.region, style.brand, style.tarMg], [id, region, brand, tarMg]);
+    assert.equal(style.rarity.name, '普通', name);
+    assert.equal(isUnlocked(id, 0, 0), true, name);
+  }
 });
 
 test('each style keeps its two-second consumption, including idle burn', () => {
@@ -55,6 +83,23 @@ test('each style keeps its two-second consumption, including idle burn', () => {
   assert.equal(inhaleBurn(2000, 8), 2000 / 24500);
   assert.ok(inhaleBurn(2000, 8) > inhaleBurn(2000, 10));
   assert.ok(inhaleBurn(2000, 10) > inhaleBurn(2000, 11));
+});
+
+test('a partial stick left idle cannot finish on its own, but the last draw can finish it', () => {
+  const partial = inhaleBurn(2000, 8) + passiveBurn(2000);
+  const idle = partial + passiveBurn(300_000, partial);
+  assert.equal(idle, 0.99);
+  assert.equal(passiveBurn(120, idle), 0);
+  assert.equal(passiveBurn(120, 0.999), 0);
+  assert.ok(idle + inhaleBurn(600, 12) >= 1);
+});
+
+test('completion achievements ignore partial rounds in old local records and totals', () => {
+  const awards = completed => achievementList({ played: 12 }, { total: 12, completed })
+    .filter(a => ['first', 'ten'].includes(a.id) && a.unlocked).map(a => a.id);
+  assert.deepEqual(awards(0), []);
+  assert.deepEqual(awards(1), ['first']);
+  assert.deepEqual(awards(10), ['first', 'ten']);
 });
 
 test('draw consumption is proportional to time, independent of frame rate, with a safe fallback', () => {
@@ -92,7 +137,7 @@ test('five rarity bands include their lower bound and the starter band covers 1 
 
 test('every ordinary style starts open and higher rarities need a count or a daily reward', () => {
   const starters = new Set(['shuangxi', 'tideline', ...REGIONAL.filter(s => s.tier === 0).map(s => s.id)]);
-  assert.equal(starters.size, 68);
+  assert.equal(starters.size, 18);
   assert.deepEqual(new Set(STICKS.filter(s => isUnlocked(s.id, 0, 0)).map(s => s.id)), starters);
   assert.equal(isUnlocked('unknown', 500, 30), false);
   for (const { id, rarity, rule } of STICKS) {
@@ -165,9 +210,12 @@ test('retired selections fall back to 双喜 without changing their scene', () =
   assert.equal(DEFAULT_STICK.name, '双喜');
   assert.equal(DEFAULT_STICK.id, 'shuangxi');
   for (const { id } of STICKS) assert.equal(sanitizeConfig({ stick: id }).stick, id);
-  const updated = sanitizeConfig({ stick: 'lighthouse', scene: 'rain' });
-  assert.equal(updated.stick, DEFAULT_STICK.id);
-  assert.equal(updated.scene, 'rain');
+  for (const stick of ['lighthouse', 'fj-ya', 'tw-blue', 'bj-eight', 'jx-dian', 'mo-lotus', 'xz-blue', 'mo-port']) {
+    assert.equal(isUnlocked(stick, 500, 30), false);
+    const updated = sanitizeConfig({ stick, scene: 'rain' });
+    assert.equal(updated.stick, DEFAULT_STICK.id);
+    assert.equal(updated.scene, 'rain');
+  }
 });
 
 test('wardrobe recognises five styles and keeps already earned eight-style awards', () => {
@@ -176,6 +224,11 @@ test('wardrobe recognises five styles and keeps already earned eight-style award
   const current = STICKS.map(s => s.id);
   assert.equal(earned(legacy), true);
   assert.equal(earned(legacy.slice(1)), false);
+  assert.equal(earned(['tideline', 'fj-red', 'fj-grey', 'fj-ya', 'fj-jing']), true);
+  assert.equal(earned(['tideline', 'fj-red', 'fj-grey', 'fj-jing']), false);
+  assert.equal(earned(['bj-eight', 'jl-red', 'hl-style', 'jx-gold', 'jx-dian']), true);
+  assert.equal(earned(['mo-lotus', 'xz-blue', 'mo-port', 'tideline', 'shuangxi']), true);
+  assert.equal(earned(['tideline', 'fj-red', 'fj-grey', 'fj-ya', 'fj-ya']), false);
   assert.equal(earned([...legacy.slice(0, 7), 'yuxi']), false);
   assert.equal(earned([...current.slice(0, 4), current[0]]), false);
   assert.equal(earned(['tideline', 'tideline-1', 'tideline-2', 'tideline-3', 'yuxi']), true);

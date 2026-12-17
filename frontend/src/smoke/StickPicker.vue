@@ -22,14 +22,23 @@ const family = ref('');
 const ownedOnly = ref(false);
 const calendar = ref(false);
 const showRules = ref(false);
-const pageSize = 6;
+const pageSize = 9;
 const available = stick => isUnlocked(stick.id, props.completed, props.activeDays);
 const regions = computed(() => [...new Set(props.sticks.map(s => s.region))].sort((a, b) => a.localeCompare(b, 'zh-CN')));
 const inRegion = stick => !region.value || stick.region === region.value;
 const families = computed(() => [...new Map(props.sticks.filter(inRegion).map(s => [s.family, s.brand]))]
   .sort((a, b) => a[1].localeCompare(b[1], 'zh-CN')));
-const byRarity = computed(() => [...props.sticks].sort((a, b) =>
-  a.rarity.min - b.rarity.min || (a.rule.day || 0) - (b.rule.day || 0)));
+// Keep the first ten styles in front of the newer designs.
+const featured = ['sd-bai', 'sh-peony', 'hn-baisha', 'fj-red', 'fj-grey', 'jx-qingci', 'gd-1906', 'zj-white'];
+const additions = ['js-xuan', 'sn-luck', 'fj-bridge', 'tw-cherry', 'fj-jing', 'ha-lu', 'fj-feng', 'jx-teng'];
+const byRarity = computed(() => {
+  const [first, tenth] = props.initialId === 'shuangxi' ? ['shuangxi', 'tideline'] : ['tideline', 'shuangxi'];
+  const order = [first, ...featured, tenth, ...additions];
+  const priority = id => order.includes(id) ? order.indexOf(id) : order.length;
+  return [...props.sticks].sort((a, b) =>
+    a.rarity.min - b.rarity.min || (a.rule.day || 0) - (b.rule.day || 0) ||
+    (a.rule.count === 0 ? priority(a.id) - priority(b.id) : 0));
+});
 const group = computed(() => byRarity.value.filter(s => inRegion(s) && (!family.value || s.family === family.value)));
 const owned = computed(() => group.value.filter(available));
 const filtered = computed(() => ownedOnly.value ? owned.value : group.value.filter(s =>
@@ -131,7 +140,7 @@ function confirmSelection() {
     </header>
 
     <section v-show="showRules" :id="`${unitId}-rules`" class="picker-rules" aria-label="解锁条件">
-      <p><strong>累计根数</strong>登录后在线完整体验一根，累计加 1。提前熄灭和离线练习不计入。下表适用于按根数解锁的款式。</p>
+      <p><strong>累计根数</strong>登录后在线完成整支，今日和累计各加 1。中途换款、熄灭、退出或离线练习都不计入。下表适用于按根数解锁的款式。</p>
       <ul>
         <li v-for="item in milestones" :key="item.id">
           <b :style="{ color: item.rarity.color }">{{ item.rarity.name }}</b>
@@ -272,7 +281,7 @@ function confirmSelection() {
                 <strong :class="{ 'long-name': stick.name.length > 4 }">{{ stick.name }}</strong>
                 <span class="picker-sr-only">{{ stick.rarity.name }}</span>
                 <small class="picker-spec">{{ stick.region }} · {{ stick.brand }}</small>
-                <small class="picker-rule"><span v-if="stick.original">创作 · </span>{{ unlockLabel(stick) }}</small>
+                <small class="picker-rule">{{ unlockLabel(stick) }}</small>
               </span>
               <i v-if="!available(stick)" class="picker-lock" aria-hidden="true"></i>
               <span v-else class="picker-option-check" aria-hidden="true"></span>
@@ -557,7 +566,7 @@ function confirmSelection() {
   background: color-mix(in srgb, var(--rarity) 15%, #14201c);
 }
 
-.picker-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border: 0; padding: 0; margin: 0; }
+.picker-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; border: 0; padding: 0; margin: 0; }
 .picker-option { position: relative; min-width: 0; cursor: pointer; }
 .picker-sr-only { clip-path: inset(50%); clip: rect(0, 0, 0, 0); position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
 .picker-option-content {
@@ -608,8 +617,22 @@ function confirmSelection() {
 }
 
 @media (min-width: 1000px) {
-  .picker-options.show-all { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .picker-option-content { min-height: 120px; padding-inline: 9px; column-gap: 7px; }
+}
+
+@media (max-width: 999px) {
+  .show-all .picker-option-content { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; height: 100%; justify-content: center; }
+  .show-all .picker-swatch { display: block; height: 52px; background: transparent; }
+  .show-all .picker-swatch img { height: 100%; width: auto; }
+  .show-all .picker-option-check, .show-all .picker-lock { position: absolute; right: 7px; top: 7px; }
+  .show-all .picker-option-copy { text-align: center; }
+}
+
+@media (min-width: 641px) and (max-width: 850px) {
+  .stick-picker { width: 100%; }
+  .picker-layout { grid-template-columns: 245px minmax(0, 1fr); gap: 16px; }
+  .picker-confirm { padding-inline: 10px; gap: 6px; }
+  .picker-confirm button { padding-inline: 6px; font-size: .85rem; }
 }
 
 @media (max-width: 850px) {
@@ -647,7 +670,7 @@ function confirmSelection() {
   .picker-heading h1 { font-size: clamp(1.95rem, 9vw, 2.9rem); }
   .picker-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .picker-preview { position: static; isolation: auto; display: grid; grid-template-columns: minmax(108px, .8fr) minmax(0, 1fr); border-radius: 12px; }
-  .picker-art { min-height: clamp(156px, min(47vw, 22vh), 210px); aspect-ratio: auto; border: 0; border-right: 1px solid #647e6945; border-radius: 11px 0 0 11px; }
+  .picker-art { min-height: clamp(150px, min(47vw, 20vh), 210px); aspect-ratio: auto; border: 0; border-right: 1px solid #647e6945; border-radius: 11px 0 0 11px; }
   .picker-art-orbit { width: 73%; }
   .picker-render { width: 59%; }
   .picker-caption { padding: 12px; align-self: center; text-align: center; }
@@ -672,24 +695,19 @@ function confirmSelection() {
   .picker-confirm button { width: clamp(124px, 42vw, 176px); gap: 0; flex-shrink: 0; font-size: .9rem; min-height: 44px; }
   .picker-confirm button:disabled { width: clamp(148px, 47vw, 196px); padding-inline: 6px; font-size: .8rem; }
   .picker-series { margin-bottom: 10px; }
-  .picker-options.show-all { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .show-all .picker-option-content { display: flex; flex-direction: column; gap: 3px; padding: 5px 0; }
-  .show-all .picker-swatch { display: block; justify-self: center; height: clamp(30px, calc(16vh - 91px), 52px); background: transparent; }
-  .show-all .picker-swatch img { height: 100%; width: auto; }
-  .show-all .picker-option-check, .show-all .picker-lock { position: absolute; right: 7px; top: 7px; }
-  .show-all .picker-option-copy { text-align: center; }
+  .show-all .picker-swatch { height: clamp(30px, calc(20vh - 131px - env(safe-area-inset-bottom, 0px) / 3), 52px); }
   .show-all .picker-option-copy strong { font-size: .87rem; }
   .show-all .picker-option-copy small { font-size: .66rem; }
 }
 
-@media (max-width: 640px) and (max-height: 810px) {
+@media (max-width: 640px) and (max-height: 830px) {
   .calendar-grid { gap: 4px; }
   .calendar-grid button { min-height: clamp(36px, calc(9vh - 22px), 52px); }
   .stick-picker { padding-block: 14px 0; }
   .picker-heading { margin-bottom: 12px; }
   .picker-heading h1 { font-size: 1.6rem; }
   .picker-layout { gap: 10px; }
-  .picker-art { min-height: clamp(134px, 23vh, 168px); }
+  .picker-art { min-height: clamp(125px, 19vh, 155px); }
   .picker-series { margin-bottom: 7px; }
   .picker-journey, .picker-tools { margin-bottom: 7px; }
   .picker-journey button { padding: 7px 9px; gap: 5px; }
@@ -697,7 +715,7 @@ function confirmSelection() {
   .picker-option-content { padding-block: 4px; min-height: 51px; }
   .show-all .picker-option-content { padding: 4px 0; }
   .show-all .picker-option-copy strong { font-size: .8rem; }
-  .show-all .picker-swatch { height: clamp(30px, calc(14vh - 70px), 44px); }
+  .show-all .picker-swatch { height: clamp(28px, calc(17vh - 98px - env(safe-area-inset-bottom, 0px) / 3), 42px); }
 }
 
 @media (max-width: 360px) {
@@ -711,23 +729,22 @@ function confirmSelection() {
   .picker-option-copy small { font-size: .62rem; }
 }
 
-@media (max-width: 640px) and (max-height: 720px) {
+@media (max-width: 640px) and (max-height: 755px) {
   .stick-picker { padding-top: 9px; }
   .picker-heading { margin-bottom: 8px; }
-  .picker-art { min-height: clamp(120px, 21vh, 142px); }
+  .picker-art { min-height: clamp(107px, 17vh, 130px); }
   .picker-caption { padding: 8px; }
   .picker-options { gap: 5px; }
   .picker-option-content { min-height: 46px; padding-block: 3px; }
 }
 
-@media (max-width: 640px) and (max-height: 665px) {
+@media (max-width: 640px) and (max-height: 705px) {
   .calendar-grid { gap: 3px; }
   .calendar-grid button { min-height: 34px; font-size: .75rem; line-height: 1.08; }
   .calendar-grid small { font-size: .58rem; }
   .calendar-heading { font-size: .8rem; }
   .picker-calendar p { font-size: .67rem; margin: 3px 0 5px; line-height: 1.2; }
-  .show-all .picker-option-content { gap: 2px; padding: 3px 0; }
-  .show-all .picker-option-content { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 50px; gap: 1px; }
+  .show-all .picker-option-content { min-height: 50px; gap: 1px; padding: 3px 0; }
   .show-all .picker-swatch { height: 26px; }
   .show-all .picker-option-copy { gap: 1px; }
   .show-all .picker-option-copy strong { font-size: .78rem; }
@@ -740,10 +757,23 @@ function confirmSelection() {
   .picker-art { min-height: clamp(96px, 18vh, 120px); }
 }
 
-@media (max-width: 640px) and (max-height: 600px) {
+@media (max-width: 640px) and (max-height: 650px) {
   .stick-picker { padding-top: 4px; }
   .picker-heading { margin-bottom: 5px; }
+  .picker-art { min-height: clamp(66px, calc(32vh - 96px), 112px); }
+  .picker-caption h2 { margin: 4px 0; }
+  .picker-journey i { display: none; }
+  .show-all .picker-option-content { flex-direction: row; min-height: 44px; padding: 3px; }
+  .show-all .picker-swatch { height: 32px; }
+  .show-all .picker-option-check { display: none; }
+  .show-all .picker-lock { top: 0; right: 3px; transform: scale(.7); }
+  .show-all .picker-option-copy .picker-rule { white-space: normal; }
   .picker-confirm { padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 640px) and (max-height: 570px) {
+  .picker-caption { display: grid; grid-template-columns: auto auto; align-items: center; justify-content: center; gap: 5px 8px; padding: 5px; }
+  .picker-caption h2 { grid-column: 1 / -1; grid-row: 1; margin: 0; }
 }
 
 @media (max-width: 1050px) {

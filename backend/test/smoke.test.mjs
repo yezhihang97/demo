@@ -88,7 +88,7 @@ test('rounds are bound to the signed-in player and counted once on the Beijing c
   const alice = await makeUser('alice', '熄灯之后');
   const bob = await makeUser('bob', '月下访客');
   const begin = (nonce = randomUUID()) => call('rounds/start', { cookie: alice.cookie, body: { nonce } });
-  const end = (id, draws = 1, cookie = alice.cookie) => call('rounds/finish', { cookie, body: { id, draws, outcome: 'extinguished' } });
+  const end = (id, draws = 1, cookie = alice.cookie) => call('rounds/finish', { cookie, body: { id, draws, outcome: 'burned' } });
   const firstNonce = randomUUID();
   const first = (await begin(firstNonce)).data;
   assert.deepEqual((await begin(firstNonce)).data, first);
@@ -98,9 +98,9 @@ test('rounds are bound to the signed-in player and counted once on the Beijing c
   assert.notEqual(second.id, first.id);
   const same = await Promise.all([end(first.id), end(first.id)]);
   assert.deepEqual(same.map(result => result.data.user.total), [1, 1]);
-  assert.equal(same[0].data.user.completed, 0);
-  assert.equal(same[0].data.user.activeDays, 0);
-  assert.equal(same[0].data.user.completedToday, false);
+  assert.equal(same[0].data.user.completed, 1);
+  assert.equal(same[0].data.user.activeDays, 1);
+  assert.equal(same[0].data.user.completedToday, true);
   assert.equal(same[0].data.user.today, 1);
   assert.deepEqual((await begin(firstNonce)).data, first);
   advance(5000);
@@ -114,6 +114,36 @@ test('rounds are bound to the signed-in player and counted once on the Beijing c
   const { entries, rank } = (await call('leaderboard', { cookie: alice.cookie })).data;
   assert.deepEqual(entries, [{ rank: 1, userId: alice.data.user.id, nickname: '熄灯之后', total: 2, today: 1 }]);
   assert.equal(rank, 1);
+});
+
+test('switching, stopping or abandoning a partial round never changes counts, history or rank', async t => {
+  const { call, makeUser, advance } = setup(t);
+  const { cookie } = await makeUser('switcher', '中途换款');
+  const start = async stick => (await call('rounds/start', { cookie, body: { nonce: randomUUID(), stick } })).data.id;
+  const finish = async (id, outcome) => (await call('rounds/finish', { cookie, body: { id, draws: 4, outcome } })).data;
+  const partial = await start('tideline');
+  advance(4000);
+  const replacement = await start('shuangxi');
+  for (const outcome of ['extinguished', 'extinguished', 'burned']) {
+    const { counted, user } = await finish(partial, outcome);
+    assert.equal(counted, false);
+    assert.deepEqual([user.today, user.total, user.completed, user.activeDays], [0, 0, 0, 0]);
+    assert.deepEqual(user.history, []);
+  }
+  assert.deepEqual((await call('leaderboard', { cookie })).data, { entries: [], rank: null });
+  advance(45_000);
+  const completed = await finish(replacement, 'burned');
+  assert.equal(completed.counted, true);
+  assert.deepEqual([completed.user.today, completed.user.total, completed.user.completed], [1, 1, 1]);
+  const stopped = await start('tideline');
+  advance(20_000);
+  assert.equal((await finish(stopped, 'extinguished')).counted, false);
+  await start('shuangxi'); // Leaving the page sends no finish receipt.
+  advance(2 * 3600_000);
+  await start('tideline');
+  assert.deepEqual((await call('me', { cookie })).data.user, completed.user);
+  const { entries } = (await call('leaderboard', { cookie })).data;
+  assert.deepEqual(entries.map(entry => [entry.today, entry.total]), [[1, 1]]);
 });
 
 test('new accounts can start 双喜, 蓝七 and only ordinary regional styles', async t => {
@@ -152,7 +182,7 @@ test('only valid burned rounds grant progress, once per round, regardless of pre
   assert.equal(forged.data.user.completedToday, false);
   assert.equal((await begin('nanjing')).status, 403);
   assert.equal((await begin('yuxi')).status, 403);
-  for (const bad of ['missing', 'constructor', '', null, ['shuangxi']]) assert.equal((await begin(bad)).status, 400);
+  for (const bad of ['missing', 'constructor', 'fj-ya', 'bj-eight', 'tw-blue', 'mo-lotus', 'xz-blue', 'mo-port', '', null, ['shuangxi']]) assert.equal((await begin(bad)).status, 400);
 
   const early = await begin('shuangxi');
   advance(1199);
@@ -163,7 +193,7 @@ test('only valid burned rounds grant progress, once per round, regardless of pre
   const legacy = await begin();
   assert.equal(legacy.status, 200);
   advance(1200);
-  assert.equal((await end(legacy.data.id, 'extinguished')).data.counted, true);
+  assert.equal((await end(legacy.data.id, 'extinguished')).data.counted, false);
   assert.equal((await end(legacy.data.id)).data.user.completed, 0);
   assert.equal((await begin('shuangxi-1')).status, 403);
 
@@ -177,8 +207,8 @@ test('only valid burned rounds grant progress, once per round, regardless of pre
     assert.equal(user.completed, 1);
     assert.equal(user.activeDays, 1);
     assert.equal(user.completedToday, true);
-    assert.equal(user.total, 2);
-    assert.equal(user.today, 2);
+    assert.equal(user.total, 1);
+    assert.equal(user.today, 1);
   }
   assert.equal((await call('me', { cookie })).data.user.completed, 1);
   assert.equal((await call('login', { body: { username: 'progress', password } })).data.user.completed, 1);
@@ -234,7 +264,7 @@ test('a completed day uses the Beijing finish date and survives later extinguish
   assert.equal(after.completedToday, true);
   assert.equal(after.activeDays, 2);
   assert.equal(after.completed, 2);
-  assert.equal(after.total, 3);
+  assert.equal(after.total, 2);
 });
 
 test('each distinct active date opens the next daily reward despite gaps, capped at 30', async t => {
